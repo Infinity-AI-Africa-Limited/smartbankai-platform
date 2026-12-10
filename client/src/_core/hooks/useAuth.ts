@@ -19,6 +19,9 @@ export function useAuth(options?: UseAuthOptions) {
   });
 
   const logoutMutation = trpc.auth.logout.useMutation({
+    // Logout must fail promptly offline, never wait for automatic replay.
+    networkMode: "always",
+    retry: false,
     onSuccess: () => {
       utils.auth.me.setData(undefined, null);
     },

@@ -26,6 +26,7 @@ import {
   type CredentialId,
 } from "@shared/banking";
 import { ErrorNotice, type Bootstrap } from "./TaskCards";
+import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 
 export function ReviewPanel({
   state,
@@ -40,6 +41,7 @@ export function ReviewPanel({
 }) {
   const utils = trpc.useUtils();
   const motion = useGuidanceMotion();
+  const online = useBrowserOnline();
   const attempt = state.attempts.at(-1);
   const [method, setMethod] = useState<CredentialId | undefined>(() =>
     initialSigningMethod(state.attempts, data.credentials)
@@ -90,36 +92,57 @@ export function ReviewPanel({
     await utils.banking.case.invalidate({ caseId: state.id });
   };
   const begin = trpc.banking.begin.useMutation({
+    // Never pause a command for automatic submission on reconnect.
+    networkMode: "always",
+    retry: false,
     onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const switchMethod = trpc.banking.switchMethod.useMutation({
+    // Never pause a command for automatic submission on reconnect.
+    networkMode: "always",
+    retry: false,
     onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const approve = trpc.banking.simulateApproval.useMutation({
+    // Never pause a command for automatic submission on reconnect.
+    networkMode: "always",
+    retry: false,
     onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const cancel = trpc.banking.cancel.useMutation({
+    // Never pause a command for automatic submission on reconnect.
+    networkMode: "always",
+    retry: false,
     onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const dispatch = trpc.banking.dispatch.useMutation({
+    // Never pause a command for automatic submission on reconnect.
+    networkMode: "always",
+    retry: false,
     onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const reconcile = trpc.banking.reconcile.useMutation({
+    // Never pause a command for automatic submission on reconnect.
+    networkMode: "always",
+    retry: false,
     onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const recovery = trpc.banking.recoverSandbox.useMutation({
+    // Never pause a command for automatic submission on reconnect.
+    networkMode: "always",
+    retry: false,
     onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
@@ -134,15 +157,11 @@ export function ReviewPanel({
       idempotencyKey: keys.current.get(fingerprint)!,
     };
   };
-  const busy = [
-    begin,
-    switchMethod,
-    approve,
-    cancel,
-    dispatch,
-    reconcile,
-    recovery,
-  ].some(m => m.isPending);
+  const busy =
+    !online ||
+    [begin, switchMethod, approve, cancel, dispatch, reconcile, recovery].some(
+      m => m.isPending
+    );
   const error = [
     begin,
     switchMethod,
@@ -378,7 +397,23 @@ export function ReviewPanel({
               : "Browser storage unavailable. Your choice applies here but may not survive a reload."}
           </p>
         </div>
-        {error && <ErrorNotice message={error.message} retry={refresh} />}
+        {!online && (
+          <p className="sb-offline-inline" role="status">
+            You're offline. This is the last loaded review; its current status
+            is unverified. Signing deadlines keep running. Reconnect and refresh
+            the existing case, never resend a payment.
+          </p>
+        )}
+        {error && (
+          <ErrorNotice
+            message={
+              error.data?.code === "UNAUTHORIZED"
+                ? "Your session may have expired. Sign in again and check this existing case."
+                : "We couldn't verify the result of that request. Refresh this existing case to check its authoritative status. Never resend a payment after a connection error."
+            }
+            retry={online ? refresh : undefined}
+          />
+        )}
         <div
           key={`${state.status}:${attempt?.id ?? "review"}:${expired}`}
           className={`sb-guided-step ${keyboard ? "sb-instant" : ""}`}

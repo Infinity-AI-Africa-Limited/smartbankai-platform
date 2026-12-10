@@ -26,6 +26,21 @@ import {
 } from "@/components/banking/TaskCards";
 import { ReviewPanel } from "@/components/banking/ReviewPanel";
 import { Activity } from "@/components/banking/Activity";
+import { ActivityNavigation } from "@/components/banking/ActivityNavigation";
+import { SpendingDonut } from "@/components/banking/SpendingDonut";
+import { ConnectionNotice } from "@/components/banking/ConnectionNotice";
+import {
+  useActivityViewState,
+  sampleViewRows,
+  sampleViewError,
+} from "@/hooks/useActivityViewState";
+import { useBrowserOnline } from "@/hooks/useBrowserOnline";
+import { customerReadErrorMessage } from "@shared/customer-availability";
+import { activityNavigationSummary } from "@shared/activity-navigation";
+import {
+  emptySpendingRefinement,
+  spendingRefinementSummary,
+} from "@shared/spending-refinement";
 
 function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
   const [visible, setVisible] = useState(true);
@@ -108,6 +123,8 @@ function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
 export default function CustomerBanking() {
   const [location, navigate] = useLocation();
   const { user } = useAuth();
+  const online = useBrowserOnline();
+  const activityView = useActivityViewState();
   const mobile = location.startsWith("/app");
   const prefix = mobile ? "/app" : "/banking";
   const view = location.split("/")[2] ?? "dashboard";
@@ -115,12 +132,14 @@ export default function CustomerBanking() {
   const bootstrap = trpc.banking.bootstrap.useQuery(undefined, {
     enabled: !!user,
     retry: false,
+    refetchOnReconnect: false,
   });
   const currentCase = trpc.banking.case.useQuery(
     { caseId: caseId ?? "00000000-0000-4000-8000-000000000000" },
     {
       enabled: !!user && !!caseId,
       retry: false,
+      refetchOnReconnect: false,
       refetchInterval: caseId ? 12_000 : false,
     }
   );
@@ -177,28 +196,52 @@ export default function CustomerBanking() {
     </div>
   );
   return (
-    <BankShell notice={data?.notice}>
-      {bootstrap.isLoading && (
+    <BankShell
+      notice={
+        data?.notice ??
+        (bootstrap.error
+          ? "Workspace status unavailable · refresh to check; live bank status is unverified."
+          : undefined)
+      }
+    >
+      {bootstrap.isLoading && online && (
         <div className="sb-loading" role="status">
           Loading your banking workspace…
         </div>
       )}
       {bootstrap.error && (
         <ErrorNotice
-          message={bootstrap.error.message}
-          retry={() => {
-            void bootstrap.refetch();
-          }}
+          message={customerReadErrorMessage(
+            "workspace",
+            online,
+            bootstrap.error.data?.code
+          )}
+          retry={
+            online
+              ? () => {
+                  void bootstrap.refetch();
+                }
+              : undefined
+          }
         />
       )}
-      {data?.mode === "disconnected" && (
+      {(data || !online) && (
+        <ConnectionNotice
+          integration={data?.integration}
+          mode={data?.mode}
+          online={online}
+          prefix={prefix}
+        />
+      )}
+      {data?.mode === "disconnected" && !help && (
         <section className="sb-panel sb-disconnected">
           <Landmark size={36} />
-          <h1>Connect your bank to begin.</h1>
+          <h1>Your live banking workspace is unavailable.</h1>
           <p>
-            Live accounts, enrolled authorisation credentials and core-banking
-            services are not configured. No account data is fabricated and no
-            transaction can be sent.
+            Your bank has not connected live accounts, enrolled signing
+            credentials or payments. Balances and spending are unavailable, not
+            zero. No transaction can be sent. You can still read how SmartBank
+            keeps you in control.
           </p>
           <Link href={`${prefix}/help`}>
             Read how SmartBank works <ArrowRight size={16} />
@@ -244,6 +287,114 @@ export default function CustomerBanking() {
                       }
                     />
                   </section>
+                  <section
+                    className="sb-panel sb-dashboard-spending-controls"
+                    aria-label="Dashboard spending filters"
+                  >
+                    <h2>Explore your sample spending</h2>
+                    <p>
+                      These session-only filters are shared with Activity. The
+                      donut uses every matching sample entry; recent activity
+                      shows up to three.
+                    </p>
+                    {activityView.source === "samples" ? (
+                      <>
+                        <ActivityNavigation view={activityView} />
+                        <label className="sb-dashboard-category">
+                          Spending category
+                          <select
+                            aria-label="Spending category"
+                            value={activityView.refinement.category}
+                            onChange={event =>
+                              activityView.setRefinement(previous => ({
+                                ...previous,
+                                category: event.target.value,
+                              }))
+                            }
+                          >
+                            <option value="">All categories</option>
+                            {Array.from(
+                              new Set(data.activity.map(row => row.category))
+                            )
+                              .sort()
+                              .map(category => (
+                                <option key={category} value={category}>
+                                  {category}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        {(activityView.applied ||
+                          activityView.refinement.from ||
+                          activityView.refinement.to) && (
+                          <div className="sb-filter-chips">
+                            {[
+                              ...(activityView.applied?.summary ?? []),
+                              ...spendingRefinementSummary(
+                                activityView.refinement
+                              ),
+                            ].map((text, index) => (
+                              <span key={`${index}:${text}`}>{text}</span>
+                            ))}
+                          </div>
+                        )}
+                        {sampleViewError(data.activity, activityView) ||
+                        activityView.clarification ? (
+                          <p className="sb-empty" role="status">
+                            Spending summary unavailable. Correct or clear the
+                            applied filters in Activity.
+                          </p>
+                        ) : (
+                          <SpendingDonut
+                            rows={sampleViewRows(data.activity, activityView)}
+                            constraints={[
+                              ...(activityView.applied?.summary ?? []),
+                              ...spendingRefinementSummary(
+                                activityView.refinement
+                              ),
+                              ...activityNavigationSummary(
+                                activityView.keyword,
+                                activityView.sort
+                              ),
+                            ]}
+                          />
+                        )}
+                      </>
+                    ) : (
+                      <p className="sb-empty">
+                        Approval cases are not bank spending. Choose sample
+                        spending to view this chart.
+                      </p>
+                    )}
+                    <div className="sb-dashboard-filter-actions">
+                      <button
+                        type="button"
+                        className="sb-text-button"
+                        onClick={() => {
+                          activityView.setSource("samples");
+                          activityView.setKeyword("");
+                          activityView.setSort("original");
+                          activityView.setDraft("");
+                          activityView.setApplied(undefined);
+                          activityView.setClarification("");
+                          activityView.setRefinement(emptySpendingRefinement());
+                          activityView.setBadDateInput({
+                            from: false,
+                            to: false,
+                          });
+                          activityView.setDateInputVersion(
+                            previous => previous + 1
+                          );
+                        }}
+                      >
+                        Reset to all sample spending
+                      </button>
+                      <Link href={`${prefix}/transactions`}>
+                        Date & natural-language filters{" "}
+                        <ArrowUpRight size={14} />
+                      </Link>
+                    </div>
+                  </section>
                   {result || (
                     <>
                       <div className="sb-section-head sb-explore-heading">
@@ -286,7 +437,12 @@ export default function CustomerBanking() {
                           </button>
                         ))}
                       </div>
-                      <Activity data={data} prefix={prefix} compact />
+                      <Activity
+                        data={data}
+                        prefix={prefix}
+                        compact
+                        view={activityView}
+                      />
                     </>
                   )}
                 </div>
@@ -393,10 +549,18 @@ export default function CustomerBanking() {
               </div>
             ) : currentCase.error ? (
               <ErrorNotice
-                message={currentCase.error.message}
-                retry={() => {
-                  void currentCase.refetch();
-                }}
+                message={customerReadErrorMessage(
+                  "review",
+                  online,
+                  currentCase.error.data?.code
+                )}
+                retry={
+                  online
+                    ? () => {
+                        void currentCase.refetch();
+                      }
+                    : undefined
+                }
               />
             ) : currentCase.data ? (
               <ReviewPanel
@@ -419,7 +583,7 @@ export default function CustomerBanking() {
                   statement.
                 </p>
               </div>
-              <Activity data={data} prefix={prefix} />
+              <Activity data={data} prefix={prefix} view={activityView} />
             </>
           )}
         </>

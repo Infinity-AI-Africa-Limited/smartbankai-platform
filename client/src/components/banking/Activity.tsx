@@ -13,8 +13,6 @@ import { trpc } from "@/lib/trpc";
 import { sampleActivityCsv, approvalCasesCsv } from "@shared/activity-summary";
 import {
   emptySpendingRefinement,
-  validateSpendingRefinement,
-  matchesSpendingRefinement,
   spendingRefinementSummary,
   type SpendingRefinement,
 } from "@shared/spending-refinement";
@@ -22,45 +20,70 @@ import { SpendingSummary } from "./SpendingSummary";
 import { formatMoney, statusLabels } from "@shared/banking";
 import {
   parseActivityFilter,
-  matchesSampleActivity,
   matchesApprovalCase,
-  type ActivitySource,
-  type ActivityFilter,
 } from "@shared/activity-filter";
 import { ErrorNotice, type Bootstrap } from "./TaskCards";
+import {
+  useActivityViewState,
+  sampleViewError,
+  sampleViewRows,
+  type ActivityViewState,
+} from "@/hooks/useActivityViewState";
+import {
+  activityNavigationSummary,
+  matchesCaseKeyword,
+  sortApprovalCases,
+} from "@shared/activity-navigation";
+import { ActivityNavigation } from "./ActivityNavigation";
+import { useBrowserOnline } from "@/hooks/useBrowserOnline";
+import { customerReadErrorMessage } from "@shared/customer-availability";
 
 /** Search only the supplied sample rows or the authenticated, bounded case read. No command mutation is imported. */
 export function Activity({
   data,
   prefix,
   compact = false,
+  view: suppliedView,
 }: {
   data: Bootstrap;
   prefix: string;
   compact?: boolean;
+  view?: ActivityViewState;
 }) {
-  const [source, setSource] = useState<ActivitySource>("samples");
-  const [draft, setDraft] = useState("");
-  const [applied, setApplied] = useState<{
-    filter: ActivityFilter;
-    summary: string[];
-  }>();
-  const [clarification, setClarification] = useState("");
+  const localView = useActivityViewState();
+  const view = suppliedView ?? localView;
+  const {
+    source,
+    setSource,
+    draft,
+    setDraft,
+    applied,
+    setApplied,
+    clarification,
+    setClarification,
+    refinement,
+    setRefinement,
+    badDateInput,
+    setBadDateInput,
+    dateInputVersion,
+    setDateInputVersion,
+    keyword,
+    setKeyword,
+    sort,
+    setSort,
+  } = view;
+  const online = useBrowserOnline();
   const [downloadNotice, setDownloadNotice] = useState("");
-  const [refinement, setRefinement] = useState<SpendingRefinement>(
-    emptySpendingRefinement
-  );
-  const [badDateInput, setBadDateInput] = useState({ from: false, to: false });
-  const [dateInputVersion, setDateInputVersion] = useState(0);
   const categories = Array.from(
     new Set(data.activity.map(row => row.category))
   ).sort();
   const refinementError =
     source === "samples"
-      ? badDateInput.from || badDateInput.to
-        ? "Complete each date in full, or clear it. An incomplete date is not an open bound."
-        : validateSpendingRefinement(refinement, categories)
-      : null;
+      ? sampleViewError(data.activity, view)
+      : keyword.length > 100
+        ? "Use a keyword of 100 characters or fewer."
+        : null;
+  const navigationSummary = activityNavigationSummary(keyword, sort);
   const refinementSummary =
     source === "samples" ? spendingRefinementSummary(refinement) : [];
   const hasRefinement = !!(
@@ -88,15 +111,20 @@ export function Activity({
   const cases = trpc.banking.cases.useQuery(undefined, {
     enabled: !compact && source === "cases",
     retry: false,
+    refetchOnReconnect: false,
   });
-  const sampleRows = data.activity.filter(
-    a =>
-      (!applied || matchesSampleActivity(a, applied.filter)) &&
-      matchesSpendingRefinement(a, refinement)
-  );
-  const caseRows = (cases.data ?? []).filter(
-    c => !applied || matchesApprovalCase(c, applied.filter)
-  );
+  const sampleRows = sampleViewRows(data.activity, view);
+  const caseRows =
+    keyword.length > 100
+      ? []
+      : sortApprovalCases(
+          (cases.data ?? []).filter(
+            c =>
+              (!applied || matchesApprovalCase(c, applied.filter)) &&
+              matchesCaseKeyword(c, keyword)
+          ),
+          sort
+        );
   const loaded =
     source === "samples" ? data.activity.length : (cases.data?.length ?? 0);
   const count = source === "samples" ? sampleRows.length : caseRows.length;
@@ -109,6 +137,8 @@ export function Activity({
   };
   const clear = () => {
     setDraft("");
+    setKeyword("");
+    setSort("original");
     setApplied(undefined);
     setClarification("");
     setDownloadNotice("");
@@ -135,15 +165,26 @@ export function Activity({
     setClarification("");
     setApplied({ filter: result.filter, summary: result.summary });
   };
-  const loadingCases = source === "cases" && cases.isLoading;
+  const loadingCases =
+    source === "cases" && cases.isPending && cases.fetchStatus !== "paused";
+  const unavailableCases =
+    source === "cases" &&
+    !cases.data &&
+    (cases.fetchStatus === "paused" || !online);
   const failedCases = source === "cases" && !!cases.error;
   const showResults =
-    !clarification && !refinementError && !loadingCases && !failedCases;
+    !clarification &&
+    !refinementError &&
+    !loadingCases &&
+    !failedCases &&
+    !unavailableCases;
   // Also used after lazy PDF code loads: never download an out-of-date result set.
   const snapshotKey = JSON.stringify({
     source,
     applied: applied?.summary,
     refinement,
+    keyword,
+    sort,
     clarification,
     refinementError,
     rows:
@@ -226,6 +267,7 @@ export function Activity({
     const constraints = [
       ...(applied?.summary ?? ["All sample entries"]),
       ...refinementSummary,
+      ...navigationSummary,
     ];
     const generatedAt = new Date();
     pdfInFlight.current = true;
@@ -301,6 +343,10 @@ export function Activity({
               My approval cases <span>Latest 50</span>
             </button>
           </div>
+          <ActivityNavigation
+            view={view}
+            onChange={() => setDownloadNotice("")}
+          />
           <form
             className="sb-activity-filter"
             onSubmit={e => {
@@ -444,6 +490,11 @@ export function Activity({
                 </p>
               ) : clarification ? (
                 <p>No filter applied. Clarify your search below.</p>
+              ) : unavailableCases ? (
+                <p>
+                  You're offline. Your approval cases have not been loaded; no
+                  history or result count is available.
+                </p>
               ) : loadingCases ? (
                 <p>Loading your approval cases…</p>
               ) : failedCases ? (
@@ -454,13 +505,23 @@ export function Activity({
                     {count} of {loaded}
                   </strong>{" "}
                   {source === "samples" ? "sample entries" : "loaded cases"}
-                  {applied || hasRefinement ? " match" : " shown"}.
+                  {applied || hasRefinement || keyword.trim()
+                    ? " match"
+                    : " shown"}
+                  .
                 </p>
               )}
               {applied && !clarification && (
                 <div className="sb-filter-chips">
                   {applied.summary.map((s, i) => (
                     <span key={`${i}:${s}`}>{s}</span>
+                  ))}
+                </div>
+              )}
+              {navigationSummary.length > 0 && (
+                <div className="sb-filter-chips">
+                  {navigationSummary.map(item => (
+                    <span key={item}>{item}</span>
                   ))}
                 </div>
               )}
@@ -472,7 +533,12 @@ export function Activity({
                 </div>
               )}
             </div>
-            {(draft || applied || clarification || hasRefinement) && (
+            {(draft ||
+              applied ||
+              clarification ||
+              hasRefinement ||
+              keyword ||
+              sort !== "original") && (
               <button type="button" className="sb-text-button" onClick={clear}>
                 <X size={14} /> Clear filter
               </button>
@@ -481,9 +547,10 @@ export function Activity({
           <div className="sb-export-row">
             <p id="sb-export-help">
               Chart, CSV and PDF follow the applied results and date/category
-              refinements, not unapplied text. Downloads contain only visible
-              sample entries or allowlisted case fields; no signing credentials
-              or challenge data. PDF spending reports cover the sample statement
+              refinements, quick keyword and visible sort order, not unapplied
+              natural-language text. Downloads contain only visible sample
+              entries or allowlisted case fields; no signing credentials or
+              challenge data. PDF spending reports cover the sample statement
               only.
             </p>
             <div className="sb-export-actions">
@@ -524,12 +591,32 @@ export function Activity({
             </p>
           )}
           {clarification && <ErrorNotice message={clarification} />}
+          {unavailableCases && (
+            <p className="sb-offline-inline" role="status">
+              Reconnect, then refresh read-only case status. An unread history
+              is not an empty history; do not prepare a replacement payment.
+            </p>
+          )}
+          {!online && source === "cases" && !!cases.data && (
+            <p className="sb-offline-inline" role="status">
+              These are the last loaded cases. Current status is unverified
+              while offline; never resend a payment.
+            </p>
+          )}
           {failedCases && (
             <ErrorNotice
-              message="We could not load your cases. Refresh to read their authoritative status; no replacement payment is prepared."
-              retry={() => {
-                void cases.refetch();
-              }}
+              message={customerReadErrorMessage(
+                "cases",
+                online,
+                cases.error?.data?.code
+              )}
+              retry={
+                online
+                  ? () => {
+                      void cases.refetch();
+                    }
+                  : undefined
+              }
             />
           )}
           <h3 className="sb-subhead">
@@ -546,7 +633,7 @@ export function Activity({
           )}
         </>
       )}
-      {showResults && (compact || source === "samples") && (
+      {showResults && source === "samples" && (
         <div className="sb-transaction-list" data-testid="sample-results">
           {sampleRows.slice(0, compact ? 3 : sampleRows.length).map(a => (
             <div className="sb-transaction-row" key={a.id}>
@@ -606,11 +693,29 @@ export function Activity({
           ))}
         </div>
       )}
-      {showResults && !compact && count === 0 && (
+      {compact && source === "cases" && (
+        <p className="sb-empty">
+          Approval cases are not bank spending. Open Activity to inspect their
+          existing status, or choose sample spending above.
+        </p>
+      )}
+      {compact && !showResults && (
+        <p className="sb-empty">
+          Sample results are unavailable until you correct the applied filters
+          in Activity.
+        </p>
+      )}
+      {showResults && source === "samples" && compact && (
+        <p className="sb-filter-coverage">
+          Showing up to 3 of {sampleRows.length} filtered sample entries. The
+          donut uses all matching entries.
+        </p>
+      )}
+      {showResults && count === 0 && (
         <div className="sb-empty">
           <ShieldCheck size={24} />
           <p>
-            {applied || hasRefinement
+            {applied || hasRefinement || keyword.trim()
               ? "No matches in this data source. Change a constraint or clear the filter."
               : source === "cases"
                 ? "No approval cases yet. A transfer starts with a review, never an AI action."

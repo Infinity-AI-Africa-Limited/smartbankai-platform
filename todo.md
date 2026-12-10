@@ -315,3 +315,14 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Update Claude handoff; mirror new review PR without merging main
 - [x] Gate final delivery on a saved checkpoint and required CI on both exact mirrored heads
 - [x] Remove private short-lived browser test sessions after verification
+
+## Friendly availability, quick search/sort and dashboard donut — December 2026
+- [x] Distinguish browser offline, unknown live status and disconnected bank/ML configuration without fabricated balances or advice
+- [x] Add literal bounded keyword search and stable exact amount/date sorting to both Activity sources
+- [x] Share session-only filters and ordered rows across dashboard, list, charts, CSV and PDF
+- [x] Add accessible exact sample-debit donut, category controls and empty/credit-only/case-source states
+- [x] Prevent offline command submission/replay while retaining drafts, deadlines and server authority
+- [x] Correct unread offline case history and explicit offline sign-out semantics from independent review
+- [x] Pass 766 tests, TypeScript, frozen install, audit, build, independent contract and all five actual browser suites
+- [x] Mirror organisation PR #20 / personal PR #10, update Claude handoff and save the final managed checkpoint
+- [x] Remove private browser sessions and gate final delivery on required CI for both exact mirrored checkpoint heads
