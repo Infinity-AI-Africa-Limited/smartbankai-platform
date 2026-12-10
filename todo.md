@@ -303,5 +303,5 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Add explicit device/reduced guidance motion preference without pausing signing deadlines or state updates
 - [x] Verify preference persistence, blocked storage, device precedence, keyboard, fallback and expiry browser regressions
 - [x] Deliver organisation PRs #17/#18 and personal mirrors #7/#8 without merging main
-- [ ] Save final combined checkpoint and verify exact-head required CI in both repositories
+- [x] Save final combined checkpoint and verify exact-head required CI in both repositories
 - [x] Remove private short-lived browser test sessions after verification
