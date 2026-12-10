@@ -43,38 +43,49 @@ export function ReviewPanel({
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const update = (next: ApprovalCase) => {
-    utils.banking.case.setData({ caseId: state.id }, next);
+  const cancelCaseReads = () => utils.banking.case.cancel({ caseId: state.id });
+  const update = async (next: ApprovalCase) => {
+    await cancelCaseReads();
+    utils.banking.case.setData({ caseId: state.id }, previous =>
+      previous && previous.version > next.version ? previous : next
+    );
     void utils.banking.cases.invalidate();
   };
-  const settled = () => {
-    refresh();
+  const settled = async () => {
+    await utils.banking.case.invalidate({ caseId: state.id });
   };
   const begin = trpc.banking.begin.useMutation({
+    onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const switchMethod = trpc.banking.switchMethod.useMutation({
+    onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const approve = trpc.banking.simulateApproval.useMutation({
+    onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const cancel = trpc.banking.cancel.useMutation({
+    onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const dispatch = trpc.banking.dispatch.useMutation({
+    onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const reconcile = trpc.banking.reconcile.useMutation({
+    onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });
   const recovery = trpc.banking.recoverSandbox.useMutation({
+    onMutate: cancelCaseReads,
     onSuccess: update,
     onSettled: settled,
   });

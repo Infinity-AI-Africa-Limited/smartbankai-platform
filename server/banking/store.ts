@@ -96,6 +96,7 @@ export class MySqlWorkflowStore implements WorkflowStore {
             )
           )
           .orderBy(asc(bankingEvidenceOutbox.sequence))
+          .for("update")
       ).map(r => ({
         canonicalEvent: r.canonicalEvent,
         eventHash: r.eventHash,
@@ -180,6 +181,7 @@ export class MySqlWorkflowStore implements WorkflowStore {
                 )
               )
               .orderBy(asc(bankingEvidenceOutbox.sequence))
+              .for("update")
           ).map(r => ({
             canonicalEvent: r.canonicalEvent,
             eventHash: r.eventHash,
@@ -205,7 +207,8 @@ export class MySqlWorkflowStore implements WorkflowStore {
             .select()
             .from(bankingCommands)
             .where(eq(bankingCommands.id, commandId(scope, id)))
-            .limit(1);
+            .limit(1)
+            .for("update");
           return row
             ? { fingerprint: row.fingerprint, result: row.result }
             : undefined;

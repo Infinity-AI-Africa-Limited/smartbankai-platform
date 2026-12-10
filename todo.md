@@ -204,6 +204,8 @@
 - [x] Provide the Claude Code startup prompt and pull-request review order
 
 ## ML Orchestrator Deployment and Gateway Activation
+
+The unfinished private-staging items in this section remain deferred at Richard's request. They are outside the current platform customer-experience implementation and are not claimed as completed.
 - [x] Reconcile the deployment guide with the implemented server-only AI gateway and orchestrator configuration
 - [x] Correct the v1 deployment smoke-test example to include required metadata and exclude prohibited account identifiers
 - [x] Document that the current implementation uses a shared service token with constant-time comparison, pending mTLS or signed-request hardening
@@ -221,14 +223,14 @@
 - [x] Gate external conversational RAG initialisation behind an explicit staging/production flag so local synthetic validation starts deterministically
 - [x] Run the full Docker Compose ML stack on the Docker-enabled developer laptop
 - [x] Record the successful local eight-agent health and advisory-route validation evidence
-- [ ] Generate or transfer the synthetic model artefacts into the laptop’s read-only agent model mounts and verify `model_loaded: true`
-- [ ] Run the reproducible synthetic model build inside a CPU-only Docker training container on the laptop
+- Deferred (not completed) — Generate or transfer the synthetic model artefacts into the laptop’s read-only agent model mounts and verify `model_loaded: true`
+- Deferred (not completed) — Run the reproducible synthetic model build inside a CPU-only Docker training container on the laptop
 - [x] Enforce LF line endings for Linux-executed scripts mounted from the Windows development workspace
-- [ ] Run the image-internal Docker training workflow successfully in private staging and confirm artefacts are copied into each `agents/*/models` mount
+- Deferred (not completed) — Run the image-internal Docker training workflow successfully in private staging and confirm artefacts are copied into each `agents/*/models` mount
 - [x] Complete one time-boxed CPU-only local training-image run; otherwise move artefact generation to private staging
-- [ ] Verify post-build staging health endpoints report `model_loaded: true` for relevant agents and document the evidence
-- [ ] Configure the platform with the development-only internal orchestrator URL and service token
-- [ ] Verify the platform-to-orchestrator advisory path, immutable audit events, and safe unavailable fallback
+- Deferred (not completed) — Verify post-build staging health endpoints report `model_loaded: true` for relevant agents and document the evidence
+- Deferred (not completed) — Configure the platform with the development-only internal orchestrator URL and service token
+- Deferred (not completed) — Verify the platform-to-orchestrator advisory path, immutable audit events, and safe unavailable fallback
 - [x] Document the separate private-staging and bank-production deployment prerequisites
 
 ## GitHub Governance and Security Baseline — Platform Scope
@@ -261,3 +263,22 @@
 - [x] Verify platform enforcement of human-review-required responses, tenant isolation, consent state, and immutable audit paths
 - [x] Prepare private-staging security controls, including mTLS/workload identity, real secret injection, and deployment evidence
 - [x] Record the design-partner bank UAT/DPA dependency and independent model-validation prerequisites
+
+## Conversation-first customer banking (current implementation)
+- [x] Build shared web/mobile customer home, Ask, task cards and conventional navigation
+- [x] Add bounded intent routing, beneficiary disambiguation and immutable transaction review
+- [x] Add durable SQL-scoped attempts, idempotency, failure/rate budgets and atomic audit evidence
+- [x] Implement hardware/mobile signing-profile policy and auditable challenge fallback; reject login OTP signing
+- [x] Separate approval, independent dispatch checks, honest unresolved outcomes and status reconciliation
+- [x] Add same-identity simulator-only interruption recovery without enabling live-bank resends
+- [x] Bind mutable projections to canonical evidence and implement JCS/SHA-256 chains, RFC9162 roots and tested external signing/transport ports
+- [x] Add tenant-scoped read-only bank-operations case/evidence inspection with coherent reads
+- [x] Generate, review and apply only the five additive workflow tables to preview
+- [x] Address independent review findings and verify the real SQL-backed desktop/mobile journey
+- [x] Pass 101 tests, TypeScript, production build, frozen-lock install and independent pinned ML-contract checks
+- [x] Correct CI self-comparison and document the unmerged companion-contract dependency
+- [x] Document bank-integration gaps, rollback, legacy migration drift and the 18-commit baseline in architecture and CLAUDE.md
+- [x] Save managed checkpoint and push the feature branch to organisation and mirror
+- [x] Open authoritative organisation PR #14 and mirror PR #4 without merging main
+- [x] Remove private short-lived developer test-session files after verification
+- [x] Harden SQL current reads and critical-mutation cache cancellation; repeat the full fast-click browser journey three times successfully

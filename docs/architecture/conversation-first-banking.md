@@ -34,7 +34,7 @@ A request key is scoped to its authenticated principal and bound to a domain-sep
 
 Challenge expiry never resets case lifetime. A method switch serially supersedes the old challenge, creates a new nonce/generation and preserves accepted evidence and failure/switch budgets. Late proof is rejected. Failure budgets survive creating a new case and crossing a rate window; no self-service recovery/reset endpoint exists. Bank-owned recovery is a separate integration requirement. Expired accepted evidence transitions to an explicit expired/new-review outcome rather than leaving a misleading usable approval.
 
-Operations inspection reads the locked case and evidence in one transaction. This prevents a concurrent legitimate write from appearing as chain corruption. Only the case is briefly locked; no signing operation or network call occurs during that read.
+Operations inspection reads the case and evidence with current locking reads in one transaction. This prevents a concurrent legitimate write from appearing as chain corruption. Mutation evidence and idempotency lookups also use current locking reads after acquiring their scope lock, avoiding a stale MVCC snapshot after waiting behind another writer on MySQL/TiDB. These locks are brief; no signing operation or external service call occurs during operations inspection.
 
 ## Unknown outcomes and recovery
 
@@ -79,3 +79,7 @@ The baseline had 36 passing tests. The implementation currently has 101 passing 
 `scripts/smoke-banking.py` runs against localhost only with an authorised developer's private short-lived preview-session cookie file. It drives the actual React/tRPC/SQL path: beneficiary ambiguity, review, hardware-to-software switch, simulated authorisation, lost response, reload, reconciliation, operations evidence, shared mobile case access and horizontal-overflow checks. It never inserts test data through a database administration tool and never submits a real bank transaction. Microphone permission/audio capture was not exercised by that headless test.
 
 Claude's release gate is bank integration and security hardening, not a visual redesign: customer/mandate identity; real enrolled transaction-signature verification; authoritative accounts/payees, balances/reservations and limits; fraud/compliance checks; second-person workflows where required; physically separate execution/HSM and mTLS/OAuth exchange; contract-tested legacy-core idempotency/status adapters; witnessed audit export; retention; recovery; notification; private networking; penetration/load/chaos tests; accessibility and supported-browser voice/privacy review; bank UAT and model-risk approval. This preview alone is not production-ready banking.
+
+## Existing dependency-security release blocker
+
+When this feature branch was pushed, GitHub reported 166 dependency alerts on organisation main, including 4 critical and 57 high. Passing functional tests and a production build do not clear those existing alerts. Claude must triage and remediate the platform dependency baseline in a separate hardening pass before bank UAT or production. This implementation does not claim dependency-security approval.
