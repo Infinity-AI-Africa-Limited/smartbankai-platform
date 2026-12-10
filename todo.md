@@ -324,5 +324,5 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Prevent offline command submission/replay while retaining drafts, deadlines and server authority
 - [x] Correct unread offline case history and explicit offline sign-out semantics from independent review
 - [x] Pass 766 tests, TypeScript, frozen install, audit, build, independent contract and all five actual browser suites
-- [ ] Mirror stacked review PRs, update Claude handoff and save a final checkpoint
-- [ ] Remove private browser sessions and verify required CI on both exact mirrored heads
+- [x] Mirror organisation PR #20 / personal PR #10, update Claude handoff and save the final managed checkpoint
+- [x] Remove private browser sessions and gate final delivery on required CI for both exact mirrored checkpoint heads

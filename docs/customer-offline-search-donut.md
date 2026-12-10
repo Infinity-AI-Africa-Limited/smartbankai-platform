@@ -43,3 +43,7 @@ All four retained suites passed again on the final implementation: `smoke-bankin
 The localhost sign-out test sends the HTTPS-ingress signal so the existing SameSite=None cookie deletion policy is exercised correctly. No cookie or authentication-server policy is changed; only logout's non-queued client transport is made explicit.
 
 This is customer-experience work in a disconnected development platform. No live bank, HSM or ML integration, account provisioning, SQL migration or new backend endpoint is introduced.
+
+## Review delivery
+
+[Authoritative organisation PR #20](https://github.com/Infinity-AI-Africa-Limited/smartbankai-platform/pull/20) and [personal mirror PR #10](https://github.com/MistaRichMan/smartbankai/pull/10) are stacked on the prior spending-refinements branch. Review order extends through organisation #14 → #15 → #16 → #17 → #18 → #19 → #20. Claude reviews/hardens; designated approvers merge. The final managed checkpoint is mirrored to both branches, then required verification/build checks are verified on its exact head before user delivery. Main remains unchanged.
