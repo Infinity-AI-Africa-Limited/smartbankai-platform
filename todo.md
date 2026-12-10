@@ -292,4 +292,6 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Add bounded read-only natural-language Activity filtering with explicit sources and visible constraints
 - [x] Add numbered hardware/mobile signing guidance, explicit fallback and accessible reduced-motion transitions
 - [x] Verify 261 tests, read-only SQL/browser filtering, both fallback directions, reopened mobile, limits, keyboard/reduced-motion, expiry focus and original customer/operations smoke
-- [ ] Deliver the separate UX PR to the organisation and mirror; save the tested combined checkpoint
+- [x] Deliver organisation UX PR #16 and personal mirror PR #6 without merging main
+- [x] Save the tested combined preview in a managed checkpoint
+- [x] Remove private short-lived test-session files after verification
