@@ -140,6 +140,7 @@ export type PublicCase = Omit<ApprovalCase, "personId" | "events"> & {
 export type InsightCard = {
   type:
     | "spending"
+    | "activity"
     | "balance"
     | "bills"
     | "help"

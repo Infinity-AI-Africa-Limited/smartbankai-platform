@@ -192,6 +192,31 @@ export function insight(type: InsightCard["type"]): InsightCard {
 /** Bounded task router. It proposes only; it has no verifier, executor or core API handle. */
 export function routeIntent(message: string): IntentResult {
   const text = message.trim();
+  // Search, including unsupported or mixed-action search, never falls through to transfer preparation.
+  if (
+    /\b(filter|find|debits|credits|transactions|cases)\b|\bshow\b[\s\S]*\b(payments|transfers)\b/i.test(
+      text
+    )
+  ) {
+    return {
+      intent: "insight",
+      advisoryOnly: true,
+      message:
+        "Use the read-only Activity filter to find a transaction. No transfer has been prepared and no action has been taken.",
+      card: {
+        type: "activity",
+        title: "Find a transaction, without taking action",
+        summary:
+          "Open Activity, choose the sample statement or your own approval cases, and apply a query such as ‘Show debits over ₦10,000’. Search requests stay separate from payment preparation.",
+        evidence: [],
+        limitations:
+          "Samples cover 5–9 December 2026. Case search covers only your latest 50 cases, not full bank history. Unsupported or mixed-action instructions require clarification.",
+        nextAction:
+          "Open Activity and enter your read-only filter. No query is automatically applied.",
+        source: "SmartBank bounded read-only guidance · v1",
+      },
+    };
+  }
   if (
     /\b(cancel|stop|don't|do not|never)\b/i.test(text) ||
     /[-−]\s*(?:₦|NGN)?\s*\d/.test(text) ||

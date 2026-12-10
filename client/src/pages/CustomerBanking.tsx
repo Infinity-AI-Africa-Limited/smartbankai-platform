@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
-  ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
   ChevronRight,
@@ -9,7 +8,6 @@ import {
   Eye,
   EyeOff,
   Landmark,
-  Plus,
   ReceiptText,
   ShieldCheck,
   Sparkles,
@@ -17,7 +15,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { formatMoney, statusLabels, type IntentResult } from "@shared/banking";
+import { formatMoney, type IntentResult } from "@shared/banking";
 import { BankShell } from "@/components/banking/BankShell";
 import {
   AskComposer,
@@ -27,6 +25,7 @@ import {
   type Bootstrap,
 } from "@/components/banking/TaskCards";
 import { ReviewPanel } from "@/components/banking/ReviewPanel";
+import { Activity } from "@/components/banking/Activity";
 
 function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
   const [visible, setVisible] = useState(true);
@@ -106,115 +105,6 @@ function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
     </aside>
   );
 }
-function Activity({
-  data,
-  prefix,
-  compact = false,
-}: {
-  data: Bootstrap;
-  prefix: string;
-  compact?: boolean;
-}) {
-  const cases = trpc.banking.cases.useQuery();
-  return (
-    <section className="sb-panel sb-activity">
-      <div className="sb-section-head">
-        <div>
-          <span className="sb-eyebrow">
-            {compact ? "A QUICK LOOK" : "YOUR ACCOUNT STORY"}
-          </span>
-          <h2>{compact ? "Recent activity" : "Activity & approval cases"}</h2>
-        </div>
-        {compact && (
-          <Link href={`${prefix}/transactions`}>
-            View all <ArrowUpRight size={15} />
-          </Link>
-        )}
-      </div>
-      {!compact && (
-        <>
-          <h3 className="sb-subhead">Your approval cases</h3>
-          {cases.isLoading ? (
-            <p role="status">Loading cases…</p>
-          ) : cases.error ? (
-            <ErrorNotice
-              message="We could not load approval cases. Refresh before preparing a replacement payment."
-              retry={() => {
-                void cases.refetch();
-              }}
-            />
-          ) : !cases.data?.length ? (
-            <div className="sb-empty">
-              <ShieldCheck size={24} />
-              <p>
-                No approval cases yet. A transfer starts with a review, never
-                with an AI action.
-              </p>
-            </div>
-          ) : (
-            <div className="sb-case-list">
-              {cases.data.map(c => (
-                <Link key={c.id} href={`${prefix}/review/${c.id}`}>
-                  <span className="sb-transaction-icon">
-                    <ArrowUpRight size={18} />
-                  </span>
-                  <span>
-                    <strong>{c.envelope.beneficiaryName}</strong>
-                    <small>{statusLabels[c.status]} · sandbox</small>
-                  </span>
-                  <span>
-                    <strong>{formatMoney(c.envelope.amountMinor)}</strong>
-                    <small>{new Date(c.createdAt).toLocaleDateString()}</small>
-                  </span>
-                  <ChevronRight size={16} />
-                </Link>
-              ))}
-            </div>
-          )}
-          <h3 className="sb-subhead">Sample statement · 5–9 December 2026</h3>
-        </>
-      )}
-      <div className="sb-transaction-list">
-        {data.activity.slice(0, compact ? 3 : 20).map(a => (
-          <div className="sb-transaction-row" key={a.id}>
-            <span
-              className={`sb-transaction-icon ${a.direction === "credit" ? "incoming" : ""}`}
-            >
-              {a.direction === "credit" ? (
-                <ArrowDownLeft size={18} />
-              ) : (
-                <ArrowUpRight size={18} />
-              )}
-            </span>
-            <span>
-              <strong>{a.name}</strong>
-              <small>
-                {a.category} ·{" "}
-                {new Date(`${a.date}T12:00:00Z`).toLocaleDateString("en-GB", {
-                  month: "short",
-                  day: "numeric",
-                })}
-              </small>
-            </span>
-            <span>
-              <strong className={a.direction === "credit" ? "sb-mint" : ""}>
-                {a.direction === "credit" ? "+" : "−"}
-                {formatMoney(a.amountMinor)}
-              </strong>
-              {a.review && (
-                <small className="sb-amber">Marked for review</small>
-              )}
-            </span>
-          </div>
-        ))}
-      </div>
-      <small className="sb-statement-note">
-        Sample transactions are separate from simulated transfer cases. The
-        simulator does not debit these balances.
-      </small>
-    </section>
-  );
-}
 export default function CustomerBanking() {
   const [location, navigate] = useLocation();
   const { user } = useAuth();
@@ -270,7 +160,19 @@ export default function CustomerBanking() {
           onPrepared={prepared}
         />
       ) : (
-        answer.result.card && <Insight card={answer.result.card} />
+        answer.result.card && (
+          <>
+            <Insight card={answer.result.card} />
+            {answer.result.card.type === "activity" && (
+              <Link
+                className="sb-button secondary"
+                href={`${prefix}/transactions`}
+              >
+                Open read-only Activity filter <ReceiptText size={16} />
+              </Link>
+            )}
+          </>
+        )
       )}
     </div>
   );
@@ -426,6 +328,13 @@ export default function CustomerBanking() {
                   setAnswer({ result: r, original, key: Date.now() })
                 }
               />
+              <Link
+                className="sb-activity-shortcut"
+                href={`${prefix}/transactions`}
+              >
+                Looking for a transaction? Filter Activity in your own words{" "}
+                <ArrowUpRight size={15} />
+              </Link>
               {result}
               <div className="sb-assistant-disclosure">
                 <ShieldCheck size={15} />

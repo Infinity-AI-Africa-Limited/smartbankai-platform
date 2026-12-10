@@ -288,8 +288,10 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Update direct/transitive packages, retain active Wouter patch, and pin pnpm
 - [x] Add high/critical CI audit gate and Express proxy-trust regression tests
 - [x] Pass frozen-lock installation, 103 tests, TypeScript, build, independent pinned ML contract and SQL-backed desktop/mobile smoke
-- [ ] Deliver separate security PR to the authoritative organisation and personal mirror
-- [ ] Add bounded read-only natural-language Activity filtering with explicit sources and visible constraints
-- [ ] Add numbered hardware/mobile signing guidance, explicit fallback and accessible reduced-motion transitions
-- [ ] Verify filter boundaries, no-mutation behaviour, both fallback directions, reopened cases and mobile/keyboard states
-- [ ] Deliver the separate UX PR to the organisation and mirror; save the tested combined checkpoint
+- [x] Deliver security organisation PR #15 and personal mirror PR #5; both verification/build pipelines pass
+- [x] Add bounded read-only natural-language Activity filtering with explicit sources and visible constraints
+- [x] Add numbered hardware/mobile signing guidance, explicit fallback and accessible reduced-motion transitions
+- [x] Verify 261 tests, read-only SQL/browser filtering, both fallback directions, reopened mobile, limits, keyboard/reduced-motion, expiry focus and original customer/operations smoke
+- [x] Deliver organisation UX PR #16 and personal mirror PR #6 without merging main
+- [x] Save the tested combined preview in a managed checkpoint
+- [x] Remove private short-lived test-session files after verification
