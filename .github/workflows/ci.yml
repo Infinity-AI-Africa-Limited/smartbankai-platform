@@ -2,7 +2,7 @@ name: SmartBank AI Platform CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, manus/conversation-first-banking, manus/platform-dependency-security]
   push:
     branches: [main, staging]
 
@@ -28,6 +28,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Reject high and critical dependency advisories
+        run: pnpm audit:security
 
       - name: Verify TypeScript
         run: pnpm check
