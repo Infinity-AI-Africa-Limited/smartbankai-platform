@@ -185,7 +185,7 @@ function mountHook() {
       initialized = true;
     }
     return [state, setState];
-  }) as typeof useState);
+  }) as unknown as typeof useState);
   vi.mocked(useRef).mockImplementation(((initial: unknown) => {
     ref ??= { current: initial };
     return ref;

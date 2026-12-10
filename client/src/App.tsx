@@ -5,7 +5,6 @@ import { Route, Switch, Redirect } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { lazy, Suspense } from "react";
-import { Settings as SettingsIcon } from "lucide-react";
 
 // ── Layouts (loaded eagerly — needed on every route) ──────────────────────────
 import AdminLayout from "./components/AdminLayout";
@@ -70,78 +69,8 @@ const TenantCustomerDetail = lazy(
 
 const CustomerBanking = lazy(() => import("./pages/CustomerBanking"));
 const ApprovalCases = lazy(() => import("./pages/tenant/ApprovalCases"));
-
-// ── Shared Placeholder Pages ──────────────────────────────────────────────────
-function AuditPage() {
-  return (
-    <div className="space-y-4 animate-fade-up">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Audit Logs</h1>
-        <p className="text-sm text-slate-400 mt-0.5">
-          Platform-wide audit trail for all user actions
-        </p>
-      </div>
-      <Suspense fallback={<PageLoader />}>
-        <Compliance />
-      </Suspense>
-    </div>
-  );
-}
-
-function SettingsPage() {
-  return (
-    <div className="space-y-6 animate-fade-up">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Platform Settings</h1>
-        <p className="text-sm text-slate-400 mt-0.5">
-          Configure SmartBank AI platform preferences
-        </p>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {[
-          {
-            title: "API Configuration",
-            desc: "Manage API keys, webhooks, and integration endpoints",
-          },
-          {
-            title: "Notification Settings",
-            desc: "Configure alert thresholds and notification channels",
-          },
-          {
-            title: "Security & Compliance",
-            desc: "MFA, IP allowlisting, and session management",
-          },
-          {
-            title: "Data Retention",
-            desc: "Configure data retention policies and archiving rules",
-          },
-          {
-            title: "White-labeling",
-            desc: "Customize branding for tenant-facing interfaces",
-          },
-          {
-            title: "Backup & Recovery",
-            desc: "Database backup schedules and disaster recovery",
-          },
-        ].map(s => (
-          <div
-            key={s.title}
-            className="rounded-xl border border-[#1E2A3A] p-5 hover:border-blue-500/30 transition-colors cursor-pointer"
-            style={{ background: "#111827" }}
-          >
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 rounded-lg bg-blue-500/10">
-                <SettingsIcon className="h-4 w-4 text-blue-400" />
-              </div>
-              <div className="text-sm font-semibold text-white">{s.title}</div>
-            </div>
-            <p className="text-xs text-slate-400">{s.desc}</p>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+const OperationsWorkspace = lazy(() => import("./pages/tenant/OperationsWorkspace"));
+const OwnerWorkspace = lazy(() => import("./pages/OwnerWorkspace"));
 
 // ── Router ────────────────────────────────────────────────────────────────────
 function Router() {
@@ -231,12 +160,22 @@ function Router() {
         </Route>
         <Route path="/audit">
           <AdminLayout>
-            <AuditPage />
+            <OwnerWorkspace />
           </AdminLayout>
         </Route>
         <Route path="/settings">
           <AdminLayout>
-            <SettingsPage />
+            <OwnerWorkspace />
+          </AdminLayout>
+        </Route>
+        <Route path="/notifications">
+          <AdminLayout>
+            <OwnerWorkspace />
+          </AdminLayout>
+        </Route>
+        <Route path="/operations">
+          <AdminLayout>
+            <OperationsWorkspace />
           </AdminLayout>
         </Route>
 
@@ -294,6 +233,16 @@ function Router() {
         <Route path="/tenant/settings">
           <TenantLayout>
             <TenantSettings />
+          </TenantLayout>
+        </Route>
+        <Route path="/tenant/workspace">
+          <TenantLayout>
+            <OperationsWorkspace />
+          </TenantLayout>
+        </Route>
+        <Route path="/tenant/notifications">
+          <TenantLayout>
+            <OperationsWorkspace />
           </TenantLayout>
         </Route>
         <Route path="/tenant/agents/conversational">

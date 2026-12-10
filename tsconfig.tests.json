@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["server/**/*", "shared/**/*", "scripts/test-servicing-sql.ts", "client/src/components/operations/*.test.ts", "client/src/components/operations/*.test.tsx"],
+  "exclude": ["node_modules", "dist", "build"],
+  "compilerOptions": {
+    "incremental": false,
+    "noEmit": true
+  }
+}

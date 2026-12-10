@@ -3,12 +3,15 @@ import { CheckCircle2, FileCheck2, RefreshCw, ShieldAlert } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { formatMoney, statusLabels } from "@shared/banking";
 import { Button } from "@/components/ui/button";
+import { downloadText } from "@/components/operations/OperationsUI";
+import { evidenceExport } from "@/components/operations/model";
 
 export default function ApprovalCases() {
   const cases = trpc.banking.operationsCases.useQuery(undefined, {
     retry: false,
   });
   const [selected, setSelected] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState(false);
   const evidence = trpc.banking.operationsEvidence.useQuery(
     { caseId: selected ?? "00000000-0000-4000-8000-000000000000" },
     { enabled: !!selected, retry: false }
@@ -138,6 +141,47 @@ export default function ApprovalCases() {
               <p className="text-[11px] text-slate-500">
                 {evidence.data.assurance}
               </p>
+              <Button
+                variant="outline"
+                disabled={
+                  !selected ||
+                  evidence.isFetching ||
+                  !!evidence.error ||
+                  evidence.data.state.id !== selected
+                }
+                onClick={() => {
+                  if (
+                    !selected ||
+                    !evidence.data ||
+                    evidence.isFetching ||
+                    evidence.error
+                  )
+                    return;
+                  setDownloadError(false);
+                  try {
+                    const snapshot = evidenceExport(evidence.data, selected);
+                    downloadText(
+                      `local-evidence-${selected}.json`,
+                      JSON.stringify(snapshot, null, 2)
+                    );
+                  } catch {
+                    setDownloadError(true);
+                  }
+                }}
+              >
+                Download local evidence JSON · not_witnessed
+              </Button>
+              <p className="text-[11px] text-slate-400">
+                Downloads the already-loaded snapshot only. No new server read,
+                signing command, outbox acknowledgment or external witness is
+                created.
+              </p>
+              {downloadError && (
+                <p role="alert" className="text-red-200 text-xs">
+                  Load the selected case's unwitnessed evidence before
+                  downloading.
+                </p>
+              )}
               <div className="space-y-3">
                 {evidence.data.state.events.map(e => (
                   <div key={e.id} className="border-t border-slate-700 pt-3">

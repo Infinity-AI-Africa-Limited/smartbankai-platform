@@ -35,6 +35,9 @@ jobs:
       - name: Verify TypeScript
         run: pnpm check
 
+      - name: Type-check tests and SQL harness
+        run: pnpm exec tsc --project tsconfig.tests.json
+
       - name: Run unit tests
         run: pnpm test
 
@@ -71,3 +74,37 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+
+  sql-integration:
+    name: Isolated SQL ownership and servicing integration
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: smartbank_ci_only
+          MYSQL_DATABASE: smartbank_completion_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -psmartbank_ci_only"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: mysql://root:smartbank_ci_only@127.0.0.1:3306/smartbank_completion_ci
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # This is a new disposable CI-only database, never the preview/bank database.
+      # Historical migration-ledger drift is not blindly applied to existing data.
+      - name: Build fresh disposable schema
+        run: pnpm exec drizzle-kit push --force
+      - name: Verify real SQL scope, concurrency, replay, rollback and exact amounts
+        run: pnpm exec tsx scripts/test-servicing-sql.ts
