@@ -335,5 +335,5 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Fix independent light-palette contrast findings across Activity, chart and signing labels
 - [x] Pass final frozen install, TypeScript, 862 tests, audit, independent contract, build and all six SQL/browser suites
 - [x] Complete independent integrated review, fix reported contrast exceptions and record measured checks
-- [ ] Mirror new stacked review PRs, update Claude context and save the final managed checkpoint
-- [ ] Remove private test sessions and verify required CI on both exact mirrored checkpoint heads
+- [x] Mirror organisation PR #21 / personal PR #11 and update Claude context; save the final managed checkpoint for delivery
+- [x] Remove private test sessions and enforce required CI verification on both exact mirrored checkpoint heads before delivery
