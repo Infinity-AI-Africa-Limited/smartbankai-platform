@@ -8,6 +8,8 @@
     "build": "vite build && esbuild server/_core/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist",
     "start": "NODE_ENV=production node dist/index.js",
     "check": "tsc --noEmit",
+    "check:tests": "tsc --project tsconfig.tests.json",
+    "test:sql": "tsx scripts/test-servicing-sql.ts",
     "contract:ml": "node scripts/check-ml-contract.mjs",
     "audit:security": "pnpm audit --audit-level high",
     "format": "prettier --write .",

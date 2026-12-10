@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import {
   ArrowUpRight,
@@ -18,6 +18,8 @@ import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 import { ErrorNotice } from "./TaskCards";
 import { useCustomerTheme } from "@/hooks/useCustomerTheme";
 import { CustomerThemeToggle } from "./CustomerThemeToggle";
+import { useAskShortcut } from "@/hooks/customer/useCustomerNavigation";
+import { customerRoute } from "@shared/customer-services";
 
 export function BankMark() {
   return (
@@ -35,7 +37,7 @@ export function BankShell({
   children: ReactNode;
   notice?: string;
 }) {
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const mobile = location.startsWith("/app");
   const prefix = mobile ? "/app" : "/banking";
   const { user, loading, error, refresh, logout } = useAuth();
@@ -43,9 +45,28 @@ export function BankShell({
   const { theme, toggleTheme } = useCustomerTheme();
   const queryClient = useQueryClient();
   const [workspaceClosed, setWorkspaceClosed] = useState(false);
+  const launchAsk = useCallback(() => {
+    navigate(`${prefix}/assistant`);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLTextAreaElement>(
+          '.sb-composer textarea[aria-label="Ask SmartBank"]'
+        )
+        ?.focus()
+    );
+  }, [navigate, prefix]);
+  useAskShortcut(!!user && !workspaceClosed, launchAsk);
+  const route = customerRoute(location);
+  const navLocation =
+    route.view === "review"
+      ? `${prefix}/transfer`
+      : route.view === "statements"
+        ? `${prefix}/transactions`
+        : location.split("?")[0];
   const signOut = async () => {
     setWorkspaceClosed(true);
     queryClient.removeQueries({ queryKey: getQueryKey(trpc.banking) });
+    queryClient.removeQueries({ queryKey: getQueryKey(trpc.servicing) });
     if (!online) return;
     try {
       await logout();
@@ -60,6 +81,7 @@ export function BankShell({
       // Keep customer content closed; completion requires an explicit retry.
     } finally {
       queryClient.removeQueries({ queryKey: getQueryKey(trpc.banking) });
+      queryClient.removeQueries({ queryKey: getQueryKey(trpc.servicing) });
     }
   };
   const nav = [
@@ -96,8 +118,8 @@ export function BankShell({
                 <Link
                   key={n.href}
                   href={n.href}
-                  className={location === n.href ? "active" : ""}
-                  aria-current={location === n.href ? "page" : undefined}
+                  className={navLocation === n.href ? "active" : ""}
+                  aria-current={navLocation === n.href ? "page" : undefined}
                 >
                   {n.label === "Ask SmartBank" && <Sparkles size={15} />}
                   {n.label}
@@ -105,16 +127,21 @@ export function BankShell({
               ))}
             </nav>
           )}
-          <div className="sb-user">
+          <div className="sb-user" id="sb-customer-display-mode">
             <CustomerThemeToggle theme={theme} onToggle={toggleTheme} />
             <span className="sb-session">
               <ShieldCheck size={14} /> You stay in control
             </span>
             {user && !workspaceClosed && (
               <>
-                <span className="sb-avatar" title={user.name ?? "Your profile"}>
+                <Link
+                  className="sb-avatar"
+                  href={`${prefix}/profile`}
+                  aria-label="Your preview profile"
+                  title={user.name ?? "Your profile"}
+                >
                   {user.name?.charAt(0) ?? "U"}
-                </span>
+                </Link>
                 <button
                   className="sb-icon-button"
                   aria-label="Sign out"
@@ -207,6 +234,22 @@ export function BankShell({
               ? "Offline · loaded samples only. Live status is unverified; no payment is queued."
               : (notice ?? "Loading bank connection status…")}
           </div>
+          <nav
+            className="sb-services sb-service-bar"
+            aria-label="Customer services and task launcher"
+          >
+            <Link href={`${prefix}/services`}>Services</Link>
+            <Link href={`${prefix}/notifications`}>Inbox</Link>
+            <Link href={`${prefix}/support`}>Support</Link>
+            <button
+              type="button"
+              aria-keyshortcuts="Control+k Meta+k"
+              onClick={launchAsk}
+            >
+              Open Ask <kbd>Ctrl / ⌘ K</kbd>
+            </button>
+            {mobile && <small>Mobile-web preview</small>}
+          </nav>
           <main id="banking-main" className="sb-content">
             {children}
           </main>
@@ -228,8 +271,8 @@ export function BankShell({
               <Link
                 key={n.href}
                 href={n.href}
-                className={`${location === n.href ? "active" : ""} ${n.label === "Ask SmartBank" ? "sb-ask-nav" : ""}`}
-                aria-current={location === n.href ? "page" : undefined}
+                className={`${navLocation === n.href ? "active" : ""} ${n.label === "Ask SmartBank" ? "sb-ask-nav" : ""}`}
+                aria-current={navLocation === n.href ? "page" : undefined}
               >
                 <n.icon size={21} />
                 <span>{n.label === "Ask SmartBank" ? "Ask" : n.label}</span>

@@ -37,6 +37,7 @@ import {
 import { ActivityNavigation } from "./ActivityNavigation";
 import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 import { customerReadErrorMessage } from "@shared/customer-availability";
+import { CustomerTransactionDetails } from "./CustomerTransactionDetails";
 
 /** Search only the supplied sample rows or the authenticated, bounded case read. No command mutation is imported. */
 export function Activity({
@@ -723,6 +724,7 @@ export function Activity({
                   <small className="sb-amber">Marked for review</small>
                 )}
               </span>
+              <CustomerTransactionDetails row={a} prefix={prefix} />
             </div>
           ))}
         </div>

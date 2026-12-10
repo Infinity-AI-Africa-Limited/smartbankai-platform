@@ -111,15 +111,16 @@ export function insight(type: InsightCard["type"]): InsightCard {
     return {
       ...base,
       type,
-      title: "Coming up this week",
+      source: "Fixed sample bills · as of 10 December 2026",
+      title: "Sample bills due 12–14 December 2026",
       summary:
-        "Two sample bills are due soon. SmartBank has not paid or scheduled either one.",
+        "As of the sample date 10 December 2026, these two bills fall within the following seven days. These fixed dates are not a current bill-status check. SmartBank has not paid or scheduled either one.",
       evidence: SANDBOX_BILLS.map(b => ({
         label: `${b.name} · due ${b.due}`,
         value: formatMoney(b.amountMinor),
       })),
       nextAction:
-        "Use your bank's approved bill-payment service. Live biller authorisation is not connected here.",
+        "Open Bills in Services for a prepare-only review. Live biller validation and bank authorisation are unavailable; nothing will be paid.",
     };
   if (type === "security")
     return {
@@ -228,6 +229,115 @@ export function routeIntent(message: string): IntentResult {
       message:
         "No transfer has been prepared or cancelled. This preview supports immediate Naira transfers only. Open an existing approval case to cancel it, or use the standard form to state new details explicitly.",
       card: insight("help"),
+    };
+  }
+  // These bounded explanations do not substitute an unrelated merchant or infer a missing ledger.
+  if (
+    /\b(fee|fees|charges?|charged)\b/i.test(text) &&
+    !/\b(suspicious|fraud|unusual|recognise|recognize|uber|send|transfer)\b/i.test(
+      text
+    )
+  ) {
+    return {
+      intent: "insight",
+      advisoryOnly: true,
+      message: "Which charge or fee do you mean? No action has been taken.",
+      card: {
+        ...base,
+        type: "clarification",
+        title: "A fee needs its own evidence",
+        summary:
+          "Choose the entry and period you mean. The six sample statement rows contain principal amounts only, with no fee breakdown; I cannot attribute an unexplained charge to a merchant or a bank fee.",
+        evidence: [
+          {
+            label: "Synthetic transfer-review fee",
+            value:
+              "₦52.50 per proposed simulator transfer; not a live bank tariff",
+          },
+          {
+            label: "Sample statement fee fields",
+            value: "Unavailable — do not interpret missing fees as zero",
+          },
+        ],
+        limitations:
+          "No bank fee schedule, recurring-charge history, tax breakdown or live ledger is connected.",
+        nextAction:
+          "Inspect the selected entry in Activity or review your own transfer case. Prepare an internal support summary if the charge remains unclear.",
+      },
+    };
+  }
+  if (
+    /\b(lower|dropped|decreased|balance change|balance changed|less money)\b/i.test(
+      text
+    ) &&
+    !/\b(send|transfer|pay)\b/i.test(text)
+  ) {
+    const debits = SANDBOX_ACTIVITY.filter(
+      row => row.direction === "debit"
+    ).reduce((total, row) => total + BigInt(row.amountMinor), BigInt(0));
+    const credits = SANDBOX_ACTIVITY.filter(
+      row => row.direction === "credit"
+    ).reduce((total, row) => total + BigInt(row.amountMinor), BigInt(0));
+    return {
+      intent: "insight",
+      advisoryOnly: true,
+      message:
+        "A lower-balance comparison needs two dated account balances. No action has been taken.",
+      card: {
+        ...base,
+        type: "balance",
+        title: "We cannot establish why a balance changed",
+        summary:
+          "Choose an account and two comparison dates with your bank. This preview has fixed sample balances and unassigned illustrative entries, not opening/closing balances. Sample activity does not reconcile to either account, so it cannot establish that your balance fell.",
+        evidence: [
+          {
+            label: "Illustrative debits · 5–9 December 2026",
+            value: formatMoney(String(debits)),
+          },
+          {
+            label: "Illustrative credits · 5–9 December 2026",
+            value: formatMoney(String(credits)),
+          },
+          {
+            label: "Prior account balance / comparison period",
+            value: "Unavailable",
+          },
+        ],
+        limitations:
+          "These totals are not a balance movement or account reconciliation. No pending holds, fees or live bank ledger are available.",
+        nextAction:
+          "Inspect Activity as unassigned samples, or ask for an official account history through your bank’s verified channel. Internal support can record a prototype question only.",
+      },
+    };
+  }
+  if (
+    /\b(sav(?:e|ing|ings)|goal|contribution)\b/i.test(text) &&
+    /\b(plan|goal|save|saving|weekly|month|contribution)\b/i.test(text) &&
+    !/\b(send|transfer|pay)\b/i.test(text)
+  ) {
+    return {
+      intent: "insight",
+      advisoryOnly: true,
+      message: "Review a savings suggestion, without creating a mandate.",
+      card: {
+        ...base,
+        type: "balance",
+        title: "Plan toward a savings goal",
+        summary:
+          "Use the Savings calculator in Services to enter a target, what you have already saved and a future date. It divides the remaining target into weekly contributions with exact kobo rounding.",
+        evidence: [
+          {
+            label: "Assumptions",
+            value:
+              "Customer-entered target and savings; zero interest and no fees",
+          },
+          { label: "Automatic deduction / product opened", value: "None" },
+        ],
+        limitations:
+          "A session-only arithmetic suggestion is not personalised investment advice, a savings product or a bank instruction. No affordability or live balance is inferred.",
+        nextAction:
+          "Open Savings in Services, review the assumptions and adjust or reset the suggestion. No mandate or transfer is submitted.",
+      },
     };
   }
   if (

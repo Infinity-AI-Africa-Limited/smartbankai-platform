@@ -25,6 +25,7 @@ import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../server/routers";
 import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 import { customerReadErrorMessage } from "@shared/customer-availability";
+import { Link, useLocation, useSearch } from "wouter";
 
 export type Bootstrap = inferRouterOutputs<AppRouter>["banking"]["bootstrap"];
 export function ErrorNotice({
@@ -255,7 +256,13 @@ export function AskComposer({
   disabled?: boolean;
 }) {
   const online = useBrowserOnline();
+  const [location] = useLocation();
+  const composer = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(initial);
+  useEffect(() => {
+    if (location.split("?")[0].endsWith("/assistant"))
+      composer.current?.focus();
+  }, [location]);
   const intent = trpc.banking.intent.useMutation({
     networkMode: "always",
     retry: false,
@@ -283,6 +290,7 @@ export function AskComposer({
       >
         <Sparkles size={22} className="sb-mint" />
         <textarea
+          ref={composer}
           aria-label="Ask SmartBank"
           placeholder="What would you like to do with your money?"
           value={draft}
@@ -314,6 +322,27 @@ export function AskComposer({
         <ShieldCheck size={12} /> A conversation can prepare a task. It cannot
         approve or send money.
       </div>
+      <button
+        type="button"
+        className="sb-text-button sb-ask-reset"
+        disabled={intent.isPending}
+        onClick={() => {
+          setDraft("");
+          intent.reset();
+          onResult(
+            {
+              intent: "insight",
+              advisoryOnly: true,
+              message:
+                "Draft context reset. No proposal has been changed, cancelled or sent.",
+            },
+            "Reset Ask draft"
+          );
+          composer.current?.focus();
+        }}
+      >
+        Reset Ask draft
+      </button>
       {!online && (
         <p className="sb-offline-inline" role="status">
           You can type a draft while offline. Reconnect before asking SmartBank.
@@ -361,9 +390,17 @@ export function TransferForm({
   onPrepared: (id: string) => void;
 }) {
   const online = useBrowserOnline();
+  const search = useSearch();
+  const [path] = useLocation();
+  const requestedBeneficiary = new URLSearchParams(search).get("beneficiary");
   const [amount, setAmount] = useState(result?.amount ?? "");
   const [beneficiary, setBeneficiary] = useState(
-    result?.candidates.length === 1 ? result.candidates[0].id : ""
+    result?.candidates.length === 1
+      ? result.candidates[0].id
+      : !result &&
+          data.beneficiaries.some(payee => payee.id === requestedBeneficiary)
+        ? requestedBeneficiary!
+        : ""
   );
   const [source, setSource] = useState(data.accounts[0]?.id ?? "");
   const [narration, setNarration] = useState(result?.narration ?? "");
@@ -377,9 +414,15 @@ export function TransferForm({
     onSuccess: state => onPrepared(state.id),
   });
   const [validation, setValidation] = useState("");
-  const candidates = result?.candidates.length
-    ? result.candidates
-    : data.beneficiaries;
+  const [chooseKnown, setChooseKnown] = useState(false);
+  const unresolved =
+    !!result && !!result.beneficiaryQuery && result.candidates.length === 0;
+  const candidates =
+    unresolved && !chooseKnown
+      ? []
+      : result?.candidates.length
+        ? result.candidates
+        : data.beneficiaries;
   return (
     <form
       className="sb-panel sb-transfer-form"
@@ -421,6 +464,29 @@ export function TransferForm({
       </p>
       <fieldset>
         <legend>Send to</legend>
+        {unresolved && (
+          <div className="sb-services">
+            <p>
+              No server-approved beneficiary matches “{result.beneficiaryQuery}
+              ”. No account was guessed. New-beneficiary drafts are never
+              executable.
+            </p>
+            {!chooseKnown && (
+              <button
+                type="button"
+                className="sb-button secondary"
+                onClick={() => setChooseKnown(true)}
+              >
+                Choose a different known beneficiary
+              </button>
+            )}
+            <Link
+              href={`${path.startsWith("/app") ? "/app" : "/banking"}/beneficiaries`}
+            >
+              Review the beneficiary directory / prepare an unverified draft
+            </Link>
+          </div>
+        )}
         <div className="sb-beneficiaries">
           {candidates.map(b => (
             <label

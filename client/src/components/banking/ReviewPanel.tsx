@@ -27,6 +27,8 @@ import {
 } from "@shared/banking";
 import { ErrorNotice, type Bootstrap } from "./TaskCards";
 import { useBrowserOnline } from "@/hooks/useBrowserOnline";
+import { recognizedTransfer } from "@shared/customer-services";
+import { supportHref } from "./CustomerSupport";
 
 export function ReviewPanel({
   state,
@@ -275,6 +277,8 @@ export function ReviewPanel({
               ? "The request may have reached the simulator. Check the existing execution reference. Do not resend or start an automatic reversal."
               : "SmartBank has prepared this for your review. Nothing has been sent."}
         </p>
+        <details className="sb-services sb-entry-details"><summary>Recognised instruction from locked review fields</summary><p>{recognizedTransfer(envelope)}</p><small>This description is derived from this proposal, including after reopening. It is not a stored raw conversation. Corrections require a separate new proposal; locked fields are unchanged.</small></details>
+        <div className="sb-services sb-service-links"><Link href={`${prefix}/transactions`}>Return to Activity</Link><Link href={supportHref(prefix, { linkedCaseId: state.id })}>Report a problem / get help</Link></div>
         <div className="sb-review-amount">
           <small>YOU ARE TRANSFERRING</small>
           <strong>{formatMoney(envelope.amountMinor)}</strong>

@@ -415,3 +415,69 @@ export const bankingSandboxReceipts = mysqlTable("banking_sandbox_receipts", {
   reference: varchar("reference", { length: 80 }).notNull(),
   confirmedAt: bigint("confirmedAt", { mode: "number" }).notNull(),
 });
+
+// ─── Internal servicing prototype (additive, no banking-command authority) ─────
+export const servicingScopeLocks = mysqlTable("servicing_scope_locks", {
+  scopeKey: varchar("scopeKey", { length: 80 }).primaryKey(),
+});
+export const servicingRequests = mysqlTable("servicing_requests", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  reference: varchar("reference", { length: 48 }).notNull().unique(),
+  tenantId: int("tenantId").notNull(), customerUserId: int("customerUserId").notNull(),
+  kind: mysqlEnum("kind", ["support", "fraud_review", "aml_review", "credit_review", "report"]).notNull(),
+  subject: varchar("subject", { length: 120 }).notNull(), description: text("description").notNull(),
+  status: mysqlEnum("status", ["open", "investigating", "escalated", "reviewed", "closed"]).notNull(),
+  assignedToUserId: int("assignedToUserId"), version: int("version").notNull(),
+  linkedCaseId: varchar("linkedCaseId", { length: 36 }), sampleEntryId: varchar("sampleEntryId", { length: 32 }),
+  artifact: json("artifact").$type<import("../shared/servicing").ReportArtifact>(),
+  createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+  updatedAt: bigint("updatedAt", { mode: "number" }).notNull(),
+}, t => [index("servicing_requests_scope_idx").on(t.tenantId, t.customerUserId, t.createdAt)]);
+export const servicingEvents = mysqlTable("servicing_events", {
+  id: varchar("id", { length: 36 }).primaryKey(), requestId: varchar("requestId", { length: 80 }).notNull(),
+  tenantId: int("tenantId").notNull(), actorUserId: int("actorUserId").notNull(),
+  action: varchar("action", { length: 48 }).notNull(), message: varchar("message", { length: 1000 }).notNull(),
+  createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+}, t => [index("servicing_events_scope_idx").on(t.tenantId, t.createdAt), index("servicing_events_request_idx").on(t.requestId, t.createdAt)]);
+export const servicingCommands = mysqlTable("servicing_commands", {
+  id: varchar("id", { length: 64 }).primaryKey(), tenantId: int("tenantId").notNull(),
+  actorUserId: int("actorUserId").notNull(), idempotencyKey: varchar("idempotencyKey", { length: 36 }).notNull(),
+  fingerprint: varchar("fingerprint", { length: 64 }).notNull(),
+  result: json("result").$type<
+    | { kind: "request"; value: import("../shared/servicing").ServiceRequest }
+    | { kind: "settings"; value: import("../shared/servicing").ServicingSettings }
+    | { kind: "invoice"; value: import("../shared/servicing").PrototypeInvoice }
+  >().notNull(),
+  createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+}, t => [uniqueIndex("servicing_commands_actor_key_idx").on(t.tenantId, t.actorUserId, t.idempotencyKey)]);
+export const servicingDirectories = mysqlTable("servicing_directories", {
+  id: varchar("id", { length: 80 }).primaryKey(), tenantId: int("tenantId").notNull(), userId: int("userId").notNull(),
+  reference: varchar("reference", { length: 80 }).notNull(), displayName: varchar("displayName", { length: 80 }).notNull(),
+  accounts: json("accounts").$type<import("../shared/banking").Account[]>().notNull(),
+  beneficiaries: json("beneficiaries").$type<import("../shared/banking").Beneficiary[]>().notNull(),
+  createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+}, t => [uniqueIndex("servicing_directory_owner_idx").on(t.tenantId, t.userId)]);
+export const servicingBeneficiaryDrafts = mysqlTable("servicing_beneficiary_drafts", {
+  id: varchar("id", { length: 36 }).primaryKey(), tenantId: int("tenantId").notNull(), userId: int("userId").notNull(),
+  name: varchar("name", { length: 80 }).notNull(), bank: varchar("bank", { length: 80 }).notNull(),
+  maskedAccount: varchar("maskedAccount", { length: 12 }).notNull(), dedupeDigest: varchar("dedupeDigest", { length: 64 }).notNull(),
+  createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+}, t => [uniqueIndex("servicing_draft_owner_digest_idx").on(t.tenantId, t.userId, t.dedupeDigest)]);
+export const servicingSettings = mysqlTable("servicing_settings", {
+  tenantId: int("tenantId").primaryKey(), version: int("version").notNull(),
+  reviewThreshold: int("reviewThreshold").notNull(), escalationThreshold: int("escalationThreshold").notNull(),
+  inAppEnabled: boolean("inAppEnabled").notNull(), updatedAt: bigint("updatedAt", { mode: "number" }).notNull(),
+});
+export const servicingNotifications = mysqlTable("servicing_notifications", {
+  id: varchar("id", { length: 36 }).primaryKey(), tenantId: int("tenantId").notNull(), recipientUserId: int("recipientUserId").notNull(),
+  title: varchar("title", { length: 120 }).notNull(), body: varchar("body", { length: 300 }).notNull(),
+  requestId: varchar("requestId", { length: 36 }), readAt: bigint("readAt", { mode: "number" }),
+  createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+}, t => [index("servicing_notifications_recipient_idx").on(t.tenantId, t.recipientUserId, t.createdAt)]);
+export const servicingInvoices = mysqlTable("servicing_invoices", {
+  id: varchar("id", { length: 36 }).primaryKey(), tenantId: int("tenantId").notNull(),
+  period: varchar("period", { length: 7 }).notNull(), amountMinor: varchar("amountMinor", { length: 12 }).notNull(),
+  currency: mysqlEnum("currency", ["NGN"]).notNull(),
+  status: mysqlEnum("status", ["draft", "issued", "settled_sample", "cancelled"]).notNull(), version: int("version").notNull(),
+  createdAt: bigint("createdAt", { mode: "number" }).notNull(), updatedAt: bigint("updatedAt", { mode: "number" }).notNull(),
+}, t => [uniqueIndex("servicing_invoice_tenant_period_idx").on(t.tenantId, t.period)]);

@@ -1,130 +1,425 @@
+import { useState } from "react";
+import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
-import { StatCard } from "@/components/ui/stat-card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DollarSign, TrendingUp, CreditCard, AlertCircle, Download } from "lucide-react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { cn } from "@/lib/utils";
-import { toast } from "sonner";
+import {
+  OwnerGate,
+  PageHeading,
+  Panel,
+  ReadState,
+  ReasonDialog,
+  TenantPicker,
+  fieldClass,
+  useOwnerTenant,
+} from "@/components/owner/OwnerUI";
+import {
+  downloadCsv,
+  formatMinor,
+  invoiceActions,
+  invoiceCsv,
+  newCommandKey,
+  scopedHref,
+  validMajorAmount,
+  type InvoiceAction,
+  type InvoiceRow,
+} from "@/components/owner/model";
 
-const mrrData = [
-  { month: "Jan", mrr: 32000 }, { month: "Feb", mrr: 35000 }, { month: "Mar", mrr: 38000 },
-  { month: "Apr", mrr: 41000 }, { month: "May", mrr: 44500 }, { month: "Jun", mrr: 48500 },
-];
-
-const tierPricing = [
-  { tier: "Starter", price: "$499/mo", agents: "3 Agents", users: "Up to 10K MAU", sla: "99.5%", color: "border-blue-500/30" },
-  { tier: "Growth", price: "$1,499/mo", agents: "6 Agents", users: "Up to 100K MAU", sla: "99.9%", color: "border-purple-500/30" },
-  { tier: "Enterprise", price: "Custom", agents: "All 8 Agents", users: "Unlimited MAU", sla: "99.99%", color: "border-amber-500/30" },
-];
-
-const statusColors: Record<string, string> = {
-  paid: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
-  pending: "bg-amber-500/10 text-amber-400 border-amber-500/20",
-  overdue: "bg-red-500/10 text-red-400 border-red-500/20",
-  cancelled: "bg-slate-500/10 text-slate-400 border-slate-500/20",
+type CreateDraft = {
+  tenantId: number;
+  period: string;
+  amount: string;
+  idempotencyKey: string;
 };
-
+type TransitionDraft = {
+  invoice: InvoiceRow;
+  action: InvoiceAction;
+  idempotencyKey: string;
+};
 export default function Billing() {
-  const summaryQuery = trpc.billing.summary.useQuery();
-  const invoicesQuery = trpc.billing.invoices.useQuery({});
-  const summary = summaryQuery.data;
-  const invoices = invoicesQuery.data ?? [];
-
   return (
-    <div className="space-y-6 animate-fade-up">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Billing & Subscriptions</h1>
-        <p className="text-sm text-slate-400 mt-0.5">Revenue tracking, invoices, and subscription management</p>
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Monthly Recurring Revenue" value={`$${((summary?.mrr ?? 48500) / 1000).toFixed(1)}K`} icon={DollarSign} color="gold" trend={{ value: 23.4, label: "YoY" }} />
-        <StatCard title="Annual Run Rate" value={`$${((summary?.arr ?? 582000) / 1000).toFixed(0)}K`} icon={TrendingUp} color="green" />
-        <StatCard title="Active Subscriptions" value={summary?.activeSubscriptions ?? 0} icon={CreditCard} color="blue" />
-        <StatCard title="Overdue Invoices" value={summary?.overdueCount ?? 0} icon={AlertCircle} color="red" />
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* MRR chart */}
-        <div className="lg:col-span-2 rounded-xl border border-[#1E2A3A] p-5" style={{ background: "#111827" }}>
-          <h3 className="text-sm font-semibold text-white mb-4">MRR Trend (6 Months)</h3>
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={mrrData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1E2A3A" />
-              <XAxis dataKey="month" tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={(v) => `$${v / 1000}K`} />
-              <Tooltip contentStyle={{ background: "#111827", border: "1px solid #1E2A3A", borderRadius: "8px", color: "#fff", fontSize: 11 }}
-                formatter={(v: any) => [`$${Number(v).toLocaleString()}`, "MRR"]} />
-              <Bar dataKey="mrr" fill="#F59E0B" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        {/* Pricing tiers */}
-        <div className="rounded-xl border border-[#1E2A3A] p-5" style={{ background: "#111827" }}>
-          <h3 className="text-sm font-semibold text-white mb-4">Subscription Tiers</h3>
-          <div className="space-y-3">
-            {tierPricing.map((t) => (
-              <div key={t.tier} className={cn("rounded-lg border p-3", t.color)} style={{ background: "#0D1520" }}>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-sm font-semibold text-white">{t.tier}</span>
-                  <span className="text-sm font-bold text-amber-400">{t.price}</span>
+    <OwnerGate>
+      <BillingLedger />
+    </OwnerGate>
+  );
+}
+function BillingLedger() {
+  const tenantId = useOwnerTenant();
+  const [, navigate] = useLocation();
+  return (
+    <div className="space-y-6">
+      <PageHeading title="Prototype invoice ledger">
+        Synthetic/internal billing records only. No card charge, collection,
+        real revenue recognition or customer-bank settlement is connected.
+      </PageHeading>
+      <TenantPicker
+        value={tenantId}
+        onChange={id => navigate(scopedHref("/billing", id))}
+      />
+      <ScopedLedger key={tenantId ?? "global"} tenantId={tenantId} />
+    </div>
+  );
+}
+function ScopedLedger({ tenantId }: { tenantId?: number }) {
+  const ledger = trpc.servicing.billing.list.useQuery(
+    { tenantId },
+    { retry: false }
+  );
+  const [status, setStatus] = useState("");
+  const [periodFilter, setPeriodFilter] = useState("");
+  const [period, setPeriod] = useState("");
+  const [amount, setAmount] = useState("");
+  const [creation, setCreation] = useState<CreateDraft | null>(null);
+  const [transition, setTransition] = useState<TransitionDraft | null>(null);
+  const [notice, setNotice] = useState("");
+  const [exportError, setExportError] = useState(false);
+  const create = trpc.servicing.billing.create.useMutation({
+    retry: false,
+    networkMode: "always",
+    onSuccess: async result => {
+      setNotice(
+        `Stored draft ${result.id} at version ${result.version}; re-reading SQL ledger.`
+      );
+      setCreation(null);
+      setPeriod("");
+      setAmount("");
+      await ledger.refetch();
+    },
+  });
+  const change = trpc.servicing.billing.transition.useMutation({
+    retry: false,
+    networkMode: "always",
+    onSuccess: async result => {
+      setNotice(
+        `Stored ${result.id}: ${result.status}, version ${result.version}. ${result.status === "settled_sample" ? "Sample marker only; no funds collected." : "No bank or collection command was sent."}`
+      );
+      setTransition(null);
+      await ledger.refetch();
+    },
+  });
+  const rows = (ledger.data?.items ?? []).filter(
+    row =>
+      (!status || row.status === status) &&
+      (!periodFilter || row.period === periodFilter)
+  );
+  const canExport =
+    !ledger.isError && !ledger.isFetching && Boolean(rows.length);
+  return (
+    <>
+      <Panel title="Ledger scope & exact totals">
+        <ReadState query={ledger}>
+          <p className="text-sm">Coverage: {ledger.data?.coverage}</p>
+          <div className="grid sm:grid-cols-3 gap-4">
+            {ledger.data &&
+              [
+                ["Draft sample amount", ledger.data.totalsMinor.draft],
+                ["Issued sample amount", ledger.data.totalsMinor.issued],
+                [
+                  "Sample-settled amount (not revenue)",
+                  ledger.data.totalsMinor.settled,
+                ],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <p className="text-xs text-slate-400">{label}</p>
+                  <p className="font-semibold mt-1">{formatMinor(value)}</p>
                 </div>
-                <div className="space-y-0.5 text-[10px] text-slate-400">
-                  <div>{t.agents}</div>
-                  <div>{t.users}</div>
-                  <div>SLA: {t.sla}</div>
-                </div>
-              </div>
-            ))}
+              ))}
           </div>
-        </div>
-      </div>
-
-      {/* Invoices table */}
-      <div className="rounded-xl border border-[#1E2A3A] overflow-hidden" style={{ background: "#111827" }}>
-        <div className="flex items-center justify-between p-4 border-b border-[#1E2A3A]">
-          <h3 className="text-sm font-semibold text-white">Invoice History</h3>
-          <Button variant="ghost" size="sm" className="text-slate-400 hover:text-white gap-1.5 text-xs"
-            onClick={() => toast.info("Export coming soon")}>
-            <Download className="h-3.5 w-3.5" /> Export CSV
+          <p className="text-xs text-slate-400">
+            Totals cover the server's selected ledger scope, before the local
+            status/period filters below. Exact minor-unit strings are retained;
+            no floating-point monetary conversion.
+          </p>
+        </ReadState>
+        <Button
+          variant="outline"
+          disabled={ledger.isFetching}
+          onClick={() => void ledger.refetch()}
+        >
+          Refresh SQL ledger
+        </Button>
+      </Panel>
+      {notice && (
+        <p role="status" className="text-blue-200 break-words">
+          {notice}
+        </p>
+      )}
+      <Panel title="Invoice records">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="text-sm">
+            Status filter
+            <select
+              className={`${fieldClass} mt-1`}
+              value={status}
+              onChange={e => setStatus(e.target.value)}
+            >
+              <option value="">All statuses</option>
+              {["draft", "issued", "settled_sample", "cancelled"].map(value => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">
+            Period filter
+            <input
+              type="month"
+              className={`${fieldClass} mt-1`}
+              value={periodFilter}
+              onChange={e => setPeriodFilter(e.target.value)}
+            />
+          </label>
+          <Button
+            className="self-end"
+            variant="outline"
+            disabled={!canExport}
+            onClick={() => {
+              setExportError(false);
+              try {
+                downloadCsv(
+                  "prototype-invoices-filtered.csv",
+                  invoiceCsv(rows)
+                );
+              } catch {
+                setExportError(true);
+              }
+            }}
+          >
+            Export visible invoice CSV
           </Button>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[#1E2A3A]">
-                {["Invoice #", "Tenant", "Amount", "Period", "Status", "Due Date"].map((h) => (
-                  <th key={h} className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wider">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {invoices.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500 text-xs">No invoices yet</td></tr>
-              ) : (
-                invoices.map((inv) => (
-                  <tr key={inv.id} className="border-b border-[#1E2A3A]/50 hover:bg-white/2 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs text-blue-400">INV-{String(inv.id).padStart(5, "0")}</td>
-                    <td className="px-4 py-3 text-white text-sm">Tenant #{inv.tenantId}</td>
-                    <td className="px-4 py-3 text-white font-semibold">${parseFloat(String(inv.amount)).toLocaleString()}</td>
-                    <td className="px-4 py-3 text-slate-400 text-xs">{(inv as any).billingPeriod ?? (inv as any).period}</td>
-                    <td className="px-4 py-3">
-                      <Badge className={cn("text-[10px] border capitalize", statusColors[inv.status ?? "pending"])}>
-                        {inv.status}
-                      </Badge>
+        {exportError && (
+          <p role="alert" className="text-amber-200">
+            CSV download failed. No invoice was changed.
+          </p>
+        )}
+        <ReadState query={ledger} empty={!rows.length}>
+          <p className="text-xs text-slate-400">
+            Showing {rows.length} matching / {ledger.data?.items.length} loaded
+            prototype invoices. Export contains exactly these matching rows and
+            allowlisted fields.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr>
+                  {[
+                    "Invoice",
+                    "Tenant",
+                    "Period",
+                    "Exact NGN amount",
+                    "State / version",
+                    "Actions",
+                  ].map(label => (
+                    <th key={label} className="py-3 pr-4">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(invoice => (
+                  <tr key={invoice.id} className="border-t border-slate-700">
+                    <td className="py-3 pr-4 font-mono text-xs break-all max-w-48">
+                      {invoice.id}
                     </td>
-                    <td className="px-4 py-3 text-slate-400 text-xs">
-                      {inv.dueDate ? new Date(inv.dueDate).toLocaleDateString("en-NG") : "—"}
+                    <td className="pr-4">#{invoice.tenantId}</td>
+                    <td className="pr-4">{invoice.period}</td>
+                    <td className="pr-4 whitespace-nowrap">
+                      {formatMinor(invoice.amountMinor)}
+                    </td>
+                    <td className="pr-4">
+                      {invoice.status}
+                      <span className="block text-xs text-slate-400">
+                        v{invoice.version}
+                      </span>
+                    </td>
+                    <td className="py-3">
+                      <div className="flex flex-wrap gap-2">
+                        {invoiceActions(invoice.status).map(action => (
+                          <Button
+                            key={action}
+                            size="sm"
+                            variant="outline"
+                            disabled={ledger.isFetching || change.isPending}
+                            onClick={() => {
+                              change.reset();
+                              setTransition({
+                                invoice,
+                                action,
+                                idempotencyKey:
+                                  newCommandKey("invoice-transition"),
+                              });
+                            }}
+                          >
+                            {action === "settle_sample"
+                              ? "Record sample settlement"
+                              : action === "issue"
+                                ? "Review issue"
+                                : "Review cancel"}
+                          </Button>
+                        ))}
+                      </div>
+                      {!invoiceActions(invoice.status).length && (
+                        <span className="text-slate-400">
+                          Terminal prototype state
+                        </span>
+                      )}
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </ReadState>
+      </Panel>
+      <Panel title="Create a prototype invoice draft">
+        {tenantId ? (
+          <form
+            className="space-y-4"
+            onSubmit={e => {
+              e.preventDefault();
+              if (
+                !validMajorAmount(amount) ||
+                !/^(20\d{2})-(0[1-9]|1[0-2])$/.test(period)
+              )
+                return;
+              create.reset();
+              setCreation({
+                tenantId,
+                period,
+                amount,
+                idempotencyKey: newCommandKey("invoice-create"),
+              });
+            }}
+          >
+            <p className="text-sm">
+              Tenant #{tenantId}. One invoice per tenant and month; amount is a
+              positive NGN decimal with at most two fractional digits.
+            </p>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <label className="text-sm">
+                Invoice month
+                <input
+                  type="month"
+                  required
+                  min="2000-01"
+                  max="2099-12"
+                  className={`${fieldClass} mt-1`}
+                  value={period}
+                  disabled={Boolean(creation) || create.isPending}
+                  onChange={e => setPeriod(e.target.value)}
+                />
+              </label>
+              <label className="text-sm">
+                Amount in NGN (exact decimal)
+                <input
+                  inputMode="decimal"
+                  required
+                  pattern="(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?"
+                  maxLength={13}
+                  placeholder="e.g. 1250.50"
+                  className={`${fieldClass} mt-1`}
+                  value={amount}
+                  disabled={Boolean(creation) || create.isPending}
+                  onChange={e => setAmount(e.target.value)}
+                />
+              </label>
+            </div>
+            <Button
+              type="submit"
+              disabled={
+                !validMajorAmount(amount) ||
+                !period ||
+                create.isPending ||
+                Boolean(creation)
+              }
+            >
+              Review draft invoice
+            </Button>
+          </form>
+        ) : (
+          <p className="text-sm">
+            Select one tenant above before creating a draft. Global ledger
+            viewing cannot implicitly choose a tenant.
+          </p>
+        )}
+      </Panel>
+      {creation && (
+        <Panel title="Review new draft">
+          <p>
+            Tenant #{creation.tenantId} · {creation.period} · NGN{" "}
+            {creation.amount}. This persists a prototype draft only. No issue,
+            collection or bank settlement occurs.
+          </p>
+          {create.isError && (
+            <p role="alert" className="text-amber-200">
+              Draft creation not confirmed. Refresh the ledger; duplicate
+              tenant/month or changed-payload conflicts require review. Retry
+              preserves the same command key.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={create.isPending}
+              onClick={() => create.mutate(creation)}
+            >
+              {create.isPending ? "Saving…" : "Confirm prototype draft"}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={create.isPending}
+              onClick={() => setCreation(null)}
+            >
+              Discard review
+            </Button>
+          </div>
+        </Panel>
+      )}
+      {transition && (
+        <ReasonDialog
+          key={`${transition.invoice.id}:${transition.action}`}
+          title={`Review invoice ${transition.action}`}
+          open
+          pending={change.isPending}
+          error={change.isError}
+          safeErrorCode={change.error?.data?.code}
+          onValidationCorrection={() => {
+            setTransition({
+              ...transition,
+              idempotencyKey: newCommandKey("invoice-transition"),
+            });
+            change.reset();
+          }}
+          onClose={() => setTransition(null)}
+          onConfirm={reason =>
+            change.mutate({
+              id: transition.invoice.id,
+              expectedVersion: transition.invoice.version,
+              action: transition.action,
+              reason,
+              idempotencyKey: transition.idempotencyKey,
+            })
+          }
+        >
+          <p className="break-words text-sm">
+            Invoice {transition.invoice.id} · tenant #
+            {transition.invoice.tenantId} · period {transition.invoice.period}
+          </p>
+          <p className="text-sm">
+            {formatMinor(transition.invoice.amountMinor)} · current{" "}
+            {transition.invoice.status} · expected version{" "}
+            {transition.invoice.version}
+          </p>
+          <p className="text-amber-200 text-sm">
+            {transition.action === "settle_sample"
+              ? "Record a synthetic sample-settlement marker only. No payment is received, no collection is attempted, and this is not real revenue."
+              : transition.action === "issue"
+                ? "Mark this internal sample draft as issued. No bill is emailed and no external collection is initiated."
+                : "Cancel this unsettled internal prototype invoice. This is not a bank refund or financial reversal."}
+          </p>
+        </ReasonDialog>
+      )}
+    </>
   );
 }

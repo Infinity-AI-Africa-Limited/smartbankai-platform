@@ -1,475 +1,331 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { appRouter, buildFallbackChatMessages } from "./routers";
-import type { TrpcContext } from "./_core/context";
-import { afterEach, beforeEach } from "vitest";
-import { getDb, setAiDecisionAuditWriterForTesting } from "./db";
-import { MlGateway, setMlGatewayForTesting } from "./mlGateway";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import type { TrpcContext } from "./_core/context";
+import { MlGateway, setMlGatewayForTesting } from "./mlGateway";
 
-// ─── Context factories ────────────────────────────────────────────────────────
-function makeClearedCookies() {
-  const cleared: Array<{ name: string; options: Record<string, unknown> }> = [];
-  return { cleared, clearCookie: (name: string, options: Record<string, unknown>) => cleared.push({ name, options }) };
-}
+// Explicit synthetic repository doubles, never a DATABASE_URL-dependent integration test.
+vi.mock("./db", async importOriginal => {
+  const original = await importOriginal<typeof import("./db")>();
+  return {
+    ...original,
+    getTenantById: vi.fn(async (id: number) => ({
+      id,
+      name: "Synthetic tenant",
+      status: "active",
+      updatedAt: new Date(0),
+    })),
+    getPlatformStats: vi.fn(async () => ({
+      tenantCount: 2,
+      userCount: 3,
+      txCount: 0,
+      alertCount: 0,
+      source: "sql_prototype",
+    })),
+    getAllTenants: vi.fn(async () => []),
+    getAllUsers: vi.fn(async () => []),
+    getTransactions: vi.fn(async () => []),
+    getFlaggedTransactions: vi.fn(async () => []),
+    getCreditApplications: vi.fn(async () => []),
+    getComplianceReports: vi.fn(async () => []),
+    getAmlAlerts: vi.fn(async () => []),
+    getAuditLogs: vi.fn(async () => []),
+    getBillingRecords: vi.fn(async () => []),
+    getLatestAgentMetrics: vi.fn(async () => []),
+    getTenantAgents: vi.fn(async () => []),
+    getChatHistory: vi.fn(async () => []),
+  };
+});
+import { appRouter } from "./routers";
+import { setAiDecisionAuditWriterForTesting } from "./db";
 
 function makeCtx(
-  role: "platform_owner" | "tenant_admin" | "analyst" | "user" | "admin" = "platform_owner",
-  tenantId: number | null = 4,
+  role:
+    | "platform_owner"
+    | "tenant_admin"
+    | "analyst"
+    | "user"
+    | "admin" = "platform_owner",
+  tenantId: number | null = 4
 ): TrpcContext {
-  const { clearCookie } = makeClearedCookies();
   return {
     user: {
       id: 1,
-      openId: "test-open-id",
-      email: "admin@smartbankAI.com",
-      name: "Test Admin",
-      loginMethod: "manus",
+      openId: "synthetic-test",
+      email: "synthetic@example.invalid",
+      name: "Synthetic actor",
+      loginMethod: "test",
       role,
       tenantId,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      lastSignedIn: new Date(),
+      isActive: true,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      lastSignedIn: new Date(0),
     },
     req: { protocol: "https", headers: {} } as TrpcContext["req"],
-    res: { clearCookie } as TrpcContext["res"],
+    res: { clearCookie: vi.fn() } as unknown as TrpcContext["res"],
   };
 }
-
-function makePublicCtx(): TrpcContext {
-  const { clearCookie } = makeClearedCookies();
-  return {
-    user: null,
-    req: { protocol: "https", headers: {} } as TrpcContext["req"],
-    res: { clearCookie } as TrpcContext["res"],
-  };
-}
-
-// Router tests exercise advisory workflows without relying on an external CI
-// database. Each invocation still must call the append-only audit writer.
+let audits: Array<Record<string, unknown>>;
 beforeEach(() => {
-  setAiDecisionAuditWriterForTesting(async () => undefined);
+  audits = [];
+  setAiDecisionAuditWriterForTesting(async data => {
+    audits.push(data);
+  });
+  setMlGatewayForTesting(new MlGateway({ baseUrl: "", serviceToken: "" }));
 });
-
 afterEach(() => {
   setAiDecisionAuditWriterForTesting(undefined);
   setMlGatewayForTesting(undefined);
 });
 
-// ─── Auth ─────────────────────────────────────────────────────────────────────
-describe("auth", () => {
-  it("me returns null for unauthenticated user", async () => {
-    const caller = appRouter.createCaller(makePublicCtx());
-    const result = await caller.auth.me();
-    expect(result).toBeNull();
-  });
+const creditInput = {
+  tenantId: 4,
+  customerId: "synthetic-customer-4",
+  applicantName: "Synthetic applicant",
+  monthlyIncome: 250000,
+  requestedAmount: 500000,
+  employmentStatus: "salaried",
+  mobileMoneyScore: 75,
+};
+const txPayload = {
+  transaction_id: "synthetic-tx",
+  amount_ngn: 125000,
+  channel: "mobile" as const,
+  hour_of_day: 10,
+  day_of_week: 2,
+};
 
-  it("me returns user for authenticated user", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const result = await caller.auth.me();
-    expect(result).toBeTruthy();
+describe("legacy auth and honest source semantics", () => {
+  it("returns null for unauthenticated/inactive users and only safe authentication fields", async () => {
+    const publicCtx = makeCtx();
+    publicCtx.user = null;
+    expect(await appRouter.createCaller(publicCtx).auth.me()).toBeNull();
+    const inactive = makeCtx();
+    inactive.user!.isActive = false;
+    expect(await appRouter.createCaller(inactive).auth.me()).toBeNull();
+    const result = await appRouter.createCaller(makeCtx()).auth.me();
     expect(result?.role).toBe("platform_owner");
+    expect(result).not.toHaveProperty("openId");
+    expect(result?.email).not.toBe("synthetic@example.invalid");
   });
-
-  it("logout clears session cookie", async () => {
-    const { cleared, clearCookie } = makeClearedCookies();
-    const ctx: TrpcContext = {
-      user: makeCtx().user,
-      req: { protocol: "https", headers: {} } as TrpcContext["req"],
-      res: { clearCookie } as TrpcContext["res"],
-    };
-    const caller = appRouter.createCaller(ctx);
-    const result = await caller.auth.logout();
-    expect(result.success).toBe(true);
-    expect(cleared.length).toBe(1);
-    expect(cleared[0]?.options).toMatchObject({ maxAge: -1 });
+  it("clears the session cookie without requiring active membership", async () => {
+    const ctx = makeCtx();
+    ctx.user!.isActive = false;
+    expect(await appRouter.createCaller(ctx).auth.logout()).toEqual({
+      success: true,
+    });
+    expect(ctx.res.clearCookie).toHaveBeenCalledOnce();
+  });
+  it("returns observed counts and does not invent records, health or invoices", async () => {
+    const caller = appRouter.createCaller(makeCtx());
+    expect(await caller.platform.stats()).toMatchObject({
+      tenantCount: 2,
+      txCount: 0,
+    });
+    for (const rows of await Promise.all([
+      caller.fraud.transactions({}),
+      caller.fraud.flagged({}),
+      caller.credit.applications({}),
+      caller.compliance.reports({}),
+      caller.compliance.amlAlerts({}),
+      caller.billing.records({}),
+      caller.billing.invoices({}),
+      caller.agents.allMetrics(),
+    ]))
+      expect(rows).toEqual([]);
+    expect(await caller.agents.forTenant({ tenantId: 4 })).toHaveLength(8);
+  });
+  it("does not present missing configured agent rows as saved or live", async () => {
+    const agents = await appRouter
+      .createCaller(makeCtx())
+      .agents.forTenant({ tenantId: 4 });
+    for (const agent of agents)
+      expect(agent).toMatchObject({
+        isEnabled: false,
+        configured: false,
+        integrationStatus: "disconnected",
+      });
+  });
+  it("denies tenant administrators global owner directory access", async () => {
+    const caller = appRouter.createCaller(makeCtx("tenant_admin"));
+    await expect(caller.tenants.list()).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(caller.users.list()).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(caller.platform.stats()).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
   });
 });
 
-// ─── Platform stats ───────────────────────────────────────────────────────────
-describe("platform.stats", () => {
-  it("returns platform-level statistics", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const stats = await caller.platform.stats();
-    // Fields from getPlatformStats: tenantCount, userCount, txCount, alertCount
-    expect(stats).toHaveProperty("tenantCount");
-    expect(stats).toHaveProperty("userCount");
-    expect(typeof stats.tenantCount).toBe("number");
+describe("credit advisory retains audit contract without inventing decisions", () => {
+  it("returns no fake score/approval/confidence when ML is disconnected and still persists unavailable evidence", async () => {
+    const result = await appRouter
+      .createCaller(makeCtx())
+      .credit.score(creditInput);
+    expect(result).toMatchObject({
+      score: null,
+      recommendation: "review",
+      confidence: null,
+      factors: [],
+      humanReviewRequired: true,
+      mlAdvisory: { status: "unavailable", human_review_required: true },
+    });
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      decisionStatus: "unavailable",
+      humanReviewRequired: true,
+      tenantId: 4,
+    });
+    expect(JSON.stringify(audits)).not.toContain(creditInput.applicantName);
   });
-});
-
-// ─── Tenants ──────────────────────────────────────────────────────────────────
-describe("tenants", () => {
-  it("list returns an array", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const tenants = await caller.tenants.list();
-    expect(Array.isArray(tenants)).toBe(true);
+  it("low income cannot produce a locally fabricated decline", async () => {
+    const result = await appRouter
+      .createCaller(makeCtx())
+      .credit.score({
+        ...creditInput,
+        monthlyIncome: 10000,
+        requestedAmount: 5000000,
+        employmentStatus: "unemployed",
+        mobileMoneyScore: 10,
+      });
+    expect(result.score).toBeNull();
+    expect(result.recommendation).toBe("review");
   });
-
-  it("stats returns tenant statistics object", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const stats = await caller.tenants.stats();
-    expect(stats).toHaveProperty("total");
-    expect(stats).toHaveProperty("active");
-    expect(stats).toHaveProperty("trial");
-    expect(stats).toHaveProperty("suspended");
-  });
-
-  it("analyst role cannot create tenants (FORBIDDEN)", async () => {
-    const caller = appRouter.createCaller(makeCtx("analyst"));
+  it("rejects missing tenant/customer references instead of falling back to tenant 4", async () => {
+    const { tenantId, customerId, ...unsafeOldInput } = creditInput;
     await expect(
-      caller.tenants.create({
-        name: "Test Bank",
-        slug: "test-bank",
-        contactEmail: "test@bank.com",
-        subscriptionTier: "starter",
-      })
-    ).rejects.toThrow();
+      appRouter
+        .createCaller(makeCtx())
+        .credit.score(unsafeOldInput as typeof creditInput)
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(audits).toHaveLength(0);
   });
-
-  it("platform_owner can create a tenant when an integration database is available", async () => {
-    if (!(await getDb())) return;
-    const caller = appRouter.createCaller(makeCtx("platform_owner"));
-    const result = await caller.tenants.create({
-      name: "Acme MFB",
-      slug: `acme-mfb-${Date.now()}`,
-      contactEmail: "admin@acmemfb.com",
-      subscriptionTier: "growth",
+  it("requires durable audit success before returning even a disconnected advisory", async () => {
+    setAiDecisionAuditWriterForTesting(async () => {
+      throw new Error("synthetic SQL unavailable");
     });
-    expect(result).toHaveProperty("id");
-    expect(result.name).toBe("Acme MFB");
+    await expect(
+      appRouter.createCaller(makeCtx()).credit.score(creditInput)
+    ).rejects.toThrow("synthetic SQL unavailable");
   });
 });
 
-// ─── Agents ───────────────────────────────────────────────────────────────────
-describe("agents", () => {
-  it("allMetrics returns array with 8 agents", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const metrics = await caller.agents.allMetrics();
-    expect(Array.isArray(metrics)).toBe(true);
-    expect(metrics.length).toBe(8);
-  });
-
-  it("each metric has required fields", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const metrics = await caller.agents.allMetrics();
-    for (const m of metrics) {
-      expect(m).toHaveProperty("agentName");
-      expect(m).toHaveProperty("status");
-      expect(m).toHaveProperty("uptimePercent");
-      expect(m).toHaveProperty("latencyP99Ms");
-    }
-  });
-
-  it("forTenant returns array for a given tenant", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const agents = await caller.agents.forTenant({ tenantId: 1 });
-    expect(Array.isArray(agents)).toBe(true);
-  });
-});
-
-// ─── Fraud ────────────────────────────────────────────────────────────────────
-describe("fraud", () => {
-  it("transactions returns array", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const txns = await caller.fraud.transactions({});
-    expect(Array.isArray(txns)).toBe(true);
-    expect(txns.length).toBeGreaterThan(0);
-  });
-
-  it("each transaction has riskScore and fraudStatus", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const txns = await caller.fraud.transactions({});
-    for (const t of txns) {
-      expect(t).toHaveProperty("riskScore");
-      expect(t).toHaveProperty("fraudStatus");
-    }
-  });
-
-  it("stats returns fraud statistics", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const stats = await caller.fraud.stats();
-    expect(stats).toHaveProperty("totalScanned");
-    expect(stats).toHaveProperty("flaggedToday");
-    expect(stats).toHaveProperty("confirmedFraud");
-  });
-});
-
-// ─── Credit ───────────────────────────────────────────────────────────────────
-describe("credit", () => {
-  it("applications returns array", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const apps = await caller.credit.applications({});
-    expect(Array.isArray(apps)).toBe(true);
-    expect(apps.length).toBeGreaterThan(0);
-  });
-
-  it("score returns a valid credit score between 300 and 850", async () => {
-    const persistedAudits: Array<Record<string, unknown>> = [];
-    setAiDecisionAuditWriterForTesting(async (data) => { persistedAudits.push(data); });
-    try {
-      const caller = appRouter.createCaller(makeCtx());
-      const result = await caller.credit.score({
-        applicantName: "Chidi Okeke",
-        monthlyIncome: 250000,
-        requestedAmount: 500000,
-        employmentStatus: "employed",
-        mobileMoneyScore: 75,
-      });
-      expect(result.score).toBeGreaterThanOrEqual(300);
-      expect(result.score).toBeLessThanOrEqual(850);
-      expect(["approve", "review", "decline"]).toContain(result.recommendation);
-      expect(result.factors.length).toBeGreaterThan(0);
-      expect(result.mlAdvisory.human_review_required).toBe(true);
-      expect(result.mlAdvisory.status).toBe("unavailable");
-      expect(persistedAudits).toHaveLength(1);
-      expect(persistedAudits[0]?.decisionStatus).toBe("unavailable");
-      expect(persistedAudits[0]?.humanReviewRequired).toBe(true);
-    } finally {
-      setAiDecisionAuditWriterForTesting(undefined);
-    }
-  });
-
-  it("low income to loan ratio produces decline recommendation", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const result = await caller.credit.score({
-      applicantName: "Low Income Applicant",
-      monthlyIncome: 10000,
-      requestedAmount: 5000000,
-      employmentStatus: "unemployed",
-      mobileMoneyScore: 10,
-    });
-    expect(["decline", "review"]).toContain(result.recommendation);
-  });
-
-  it("records a successful ML advisory result while retaining the human-review gate", async () => {
-    const requestIds: string[] = [];
-    const persistedAudits: Array<Record<string, unknown>> = [];
-    const decisionId = randomUUID();
-    setAiDecisionAuditWriterForTesting(async (data) => { persistedAudits.push(data); });
-    setMlGatewayForTesting(new MlGateway({
-      baseUrl: "https://ml.internal",
-      serviceToken: "test-token",
-      fetchImpl: async (_url, init) => {
-        const body = JSON.parse(String(init?.body));
-        requestIds.push(body.correlation_id);
-        return new Response(JSON.stringify({
-          contract_version: "2026-08-01",
-          correlation_id: body.correlation_id,
-          decision_id: decisionId,
-          request_type: "credit_assessment",
-          status: "advisory",
-          recommendation: "REFER",
-          confidence: 0.72,
-          human_review_required: true,
-          received_at: "2026-08-16T09:00:00.000Z",
-          model: { agent: "credit_risk", model_version: "2026.08.1" },
-        }), { status: 200, headers: { "Content-Type": "application/json" } });
-      },
-    }));
-
-    try {
-      const caller = appRouter.createCaller(makeCtx());
-      const result = await caller.credit.score({
-        applicantName: "Test Customer",
-        customerId: "customer-100",
-        tenantId: 4,
-        monthlyIncome: 250000,
-        requestedAmount: 500000,
-        employmentStatus: "salaried",
-        mobileMoneyScore: 75,
-      });
-
-      expect(requestIds).toHaveLength(1);
-      expect(result.mlAdvisory.status).toBe("advisory");
-      expect(result.mlAdvisory.human_review_required).toBe(true);
-
-      expect(persistedAudits).toHaveLength(1);
-      expect(persistedAudits[0]?.decisionStatus).toBe("advisory");
-      expect(persistedAudits[0]?.contractVersion).toBe("2026-08-01");
-    } finally {
-      setMlGatewayForTesting(undefined);
-      setAiDecisionAuditWriterForTesting(undefined);
-    }
-  });
-});
-
-// ─── Compliance ───────────────────────────────────────────────────────────────
-describe("compliance", () => {
-  it("reports returns array with CBN report types", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const reports = await caller.compliance.reports({});
-    expect(Array.isArray(reports)).toBe(true);
-    expect(reports.length).toBeGreaterThan(0);
-    const hasCBN = reports.some((r) => (r as any).reportType?.includes("CBN"));
-    expect(hasCBN).toBe(true);
-  });
-
-  it("amlAlerts returns array", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const alerts = await caller.compliance.amlAlerts({});
-    expect(Array.isArray(alerts)).toBe(true);
-  });
-
-  it("auditLogs returns array", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const logs = await caller.compliance.auditLogs({});
-    expect(Array.isArray(logs)).toBe(true);
-  });
-});
-
-// ─── Advisory workflow audit coverage ─────────────────────────────────────────
-describe("advisory workflows", () => {
-  it("binds tenant-scoped advisory requests to the authenticated tenant", async () => {
-    const caller = appRouter.createCaller(makeCtx("tenant_admin", 4));
-    const payload = {
-      customer_id: "customer-4",
-      products_held: ["Savings"],
-      channel_preference: "mobile" as const,
-      account_age_months: 12,
-    };
-
-    await expect(caller.aiAdvisory.recommendation({ tenantId: 5, payload }))
-      .rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(caller.aiAdvisory.assistant({
-      tenantId: 5,
-      payload: { session_id: "session-4", message: "Show my account options" },
-    })).rejects.toMatchObject({ code: "FORBIDDEN" });
-  });
-
-  it("does not duplicate the current user turn in a fallback LLM conversation", () => {
-    const messages = buildFallbackChatMessages(
-      "system instructions",
-      [
-        { role: "user", content: "Current question" },
-        { role: "assistant", content: "Earlier answer" },
-        { role: "user", content: "Earlier question" },
-      ],
-      "Current question",
-    );
-
-    expect(messages.filter((message) => message.role === "user" && message.content === "Current question"))
-      .toHaveLength(1);
-    expect(messages.at(-1)).toEqual({ role: "user", content: "Current question" });
-  });
-
-  it("persists advisory audit evidence for fraud, AML, recommendation, and assistant flows", async () => {
-    const persistedAudits: Array<Record<string, unknown>> = [];
-    setAiDecisionAuditWriterForTesting(async (data) => { persistedAudits.push(data); });
-    setMlGatewayForTesting(new MlGateway({
-      baseUrl: "https://ml.internal",
-      serviceToken: "test-token",
-      fetchImpl: async (_url, init) => {
-        const body = JSON.parse(String(init?.body));
-        return new Response(JSON.stringify({
+function configuredGateway() {
+  return new MlGateway({
+    baseUrl: "https://ml.synthetic.invalid",
+    serviceToken: "synthetic-test-only",
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      return new Response(
+        JSON.stringify({
           contract_version: "2026-08-01",
           correlation_id: body.correlation_id,
           decision_id: randomUUID(),
           request_type: body.request_type,
           status: "advisory",
           recommendation: "REFER",
-          confidence: 0.7,
+          confidence: 0.72,
           human_review_required: true,
           received_at: "2026-08-16T09:00:00.000Z",
-          model: { agent: body.request_type, model_version: "2026.08.1" },
-        }), { status: 200, headers: { "Content-Type": "application/json" } });
-      },
-    }));
-
-    try {
-      const caller = appRouter.createCaller(makeCtx("platform_owner"));
-      const transactionPayload = {
-        transaction_id: `TXN-${Date.now()}`,
-        amount_ngn: 125000,
-        channel: "mobile" as const,
-        hour_of_day: 10,
-        day_of_week: 2,
-      };
-      const [fraud, aml, recommendation, assistant] = await Promise.all([
-        caller.fraud.assess({ tenantId: 4, payload: transactionPayload }),
-        caller.compliance.analyseTransaction({ tenantId: 4, payload: transactionPayload }),
-        caller.aiAdvisory.recommendation({
-          tenantId: 4,
-          payload: {
-            customer_id: `customer-${Date.now()}`,
-            products_held: ["Savings"],
-            channel_preference: "mobile",
-            account_age_months: 12,
-          },
+          model: { agent: body.request_type, model_version: "synthetic" },
         }),
-        caller.aiAdvisory.assistant({
-          tenantId: 4,
-          payload: { session_id: `session-${Date.now()}`, message: "Show available account options" },
-        }),
-      ]);
-
-      for (const result of [fraud, aml, recommendation, assistant]) {
-        expect(result.status).toBe("advisory");
-        expect(result.human_review_required).toBe(true);
-      }
-
-      const decisionIds = [fraud, aml, recommendation, assistant].map((result) => result.decision_id);
-      expect(persistedAudits).toHaveLength(4);
-      expect(new Set(persistedAudits.map((audit) => audit.decisionId))).toEqual(new Set(decisionIds));
-      for (const audit of persistedAudits) {
-        expect(audit.humanReviewRequired).toBe(true);
-        expect(audit.decisionStatus).toBe("advisory");
-      }
-    } finally {
-      setMlGatewayForTesting(undefined);
-      setAiDecisionAuditWriterForTesting(undefined);
-    }
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    },
   });
-});
-
-// ─── Billing ──────────────────────────────────────────────────────────────────
-describe("billing", () => {
-  it("summary returns MRR and ARR", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const summary = await caller.billing.summary();
-    expect(summary.mrr).toBeGreaterThan(0);
-    expect(summary.arr).toBeGreaterThan(0);
-    expect(summary.activeSubscriptions).toBeGreaterThan(0);
+}
+describe("preserved append-only ML gateway workflow contracts", () => {
+  it("persists successful credit advisory and keeps human review mandatory", async () => {
+    setMlGatewayForTesting(configuredGateway());
+    const result = await appRouter
+      .createCaller(makeCtx())
+      .credit.score(creditInput);
+    expect(result.mlAdvisory.status).toBe("advisory");
+    expect(result.mlAdvisory.human_review_required).toBe(true);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      decisionStatus: "advisory",
+      contractVersion: "2026-08-01",
+    });
+    expect(result.score).toBeNull();
   });
-
-  it("invoices returns array", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const invoices = await caller.billing.invoices({});
-    expect(Array.isArray(invoices)).toBe(true);
-    expect(invoices.length).toBeGreaterThan(0);
-  });
-});
-
-// ─── Chat ─────────────────────────────────────────────────────────────────────
-describe("chat", () => {
-  it("history returns array for authenticated user", async () => {
-    const caller = appRouter.createCaller(makeCtx());
-    const history = await caller.chat.history();
-    expect(Array.isArray(history)).toBe(true);
-  });
-
-  it("unauthenticated user cannot access chat history", async () => {
-    const caller = appRouter.createCaller(makePublicCtx());
-    await expect(caller.chat.history()).rejects.toThrow();
-  });
-});
-
-// ─── Users ────────────────────────────────────────────────────────────────────
-describe("users", () => {
-  it("list requires admin role", async () => {
-    const caller = appRouter.createCaller(makeCtx("user"));
-    await expect(caller.users.list()).rejects.toThrow();
-  });
-
-  it("platform_owner can list users", async () => {
-    const caller = appRouter.createCaller(makeCtx("platform_owner"));
-    const userList = await caller.users.list();
-    expect(Array.isArray(userList)).toBe(true);
-  });
-
-  it("analyst cannot update user roles", async () => {
-    const caller = appRouter.createCaller(makeCtx("analyst"));
+  it("binds advisory tenant requests to staff membership and denies customers", async () => {
+    const caller = appRouter.createCaller(makeCtx("tenant_admin", 4));
+    const payload = {
+      customer_id: "synthetic-customer",
+      products_held: ["Savings"],
+      channel_preference: "mobile" as const,
+      account_age_months: 12,
+    };
     await expect(
-      caller.users.updateRole({ userId: 2, role: "tenant_admin" })
-    ).rejects.toThrow();
+      caller.aiAdvisory.recommendation({ tenantId: 5, payload })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      caller.aiAdvisory.assistant({
+        tenantId: 5,
+        payload: { session_id: "session-4", message: "Show account options" },
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      appRouter
+        .createCaller(makeCtx("user", 4))
+        .aiAdvisory.recommendation({ tenantId: 4, payload })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(audits).toHaveLength(0);
+  });
+  it("persists fraud, AML, recommendation and assistant evidence with redacted chat input", async () => {
+    setMlGatewayForTesting(configuredGateway());
+    const caller = appRouter.createCaller(makeCtx());
+    const results = await Promise.all([
+      caller.fraud.assess({ tenantId: 4, payload: txPayload }),
+      caller.compliance.analyseTransaction({ tenantId: 4, payload: txPayload }),
+      caller.aiAdvisory.recommendation({
+        tenantId: 4,
+        payload: {
+          customer_id: "synthetic-customer",
+          products_held: ["Savings"],
+          channel_preference: "mobile",
+          account_age_months: 12,
+        },
+      }),
+      caller.aiAdvisory.assistant({
+        tenantId: 4,
+        payload: {
+          session_id: "synthetic-session",
+          message: "PRIVATE CONTENT 0123456789",
+        },
+      }),
+    ]);
+    expect(audits).toHaveLength(4);
+    expect(new Set(audits.map(a => a.decisionId))).toEqual(
+      new Set(results.map(r => r.decision_id))
+    );
+    for (const result of results)
+      expect(result).toMatchObject({
+        status: "advisory",
+        human_review_required: true,
+      });
+    const chat = audits.find(a => a.requestType === "chat");
+    expect(chat?.minimisedInput).toMatchObject({ message_redacted: true });
+    expect(JSON.stringify(chat?.minimisedInput)).not.toContain(
+      "PRIVATE CONTENT"
+    );
+  });
+  it("never invokes generic chat fallback or claims an unperformed report", async () => {
+    const caller = appRouter.createCaller(makeCtx());
+    await expect(
+      caller.chat.send({ message: "Synthetic question", tenantId: 4 })
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(
+      caller.compliance.generateReport({
+        tenantId: 4,
+        reportType: "Synthetic",
+        period: "2026-12",
+      })
+    ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    expect(audits).toHaveLength(0);
   });
 });

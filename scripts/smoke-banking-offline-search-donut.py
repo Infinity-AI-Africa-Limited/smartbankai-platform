@@ -142,7 +142,7 @@ with sync_playwright() as p:
                     for key in ['accounts', 'activity', 'beneficiaries', 'credentials', 'bills']:
                         data[key] = []
             route.fulfill(response=response, json=payload)
-        disconnected.route('**/api/trpc/banking.bootstrap*', fixture)
+        disconnected.route('**/api/trpc/*banking.bootstrap*', fixture)
         dp = disconnected.new_page()
         dp.goto(base + '/app/home')
         expect(dp.get_by_role('heading', name='Your live banking workspace is unavailable.')).to_be_visible()
@@ -157,8 +157,15 @@ with sync_playwright() as p:
         fail_count = []
         def fail(route):
             fail_count.append(1)
-            route.fulfill(status=500, content_type='application/json', body=json.dumps([{'error': {'json': {'message': 'PRIVATE_SQL_STACK_SERVICE_TOKEN', 'code': -32603, 'data': {'code': 'INTERNAL_SERVER_ERROR', 'httpStatus': 500}}}}]))
-        failure.route('**/api/trpc/banking.bootstrap*', fail)
+            response = route.fetch()
+            payload = response.json()
+            procedures = route.request.url.split('/api/trpc/', 1)[1].split('?', 1)[0].split(',')
+            rows = payload if isinstance(payload, list) else [payload]
+            for index, procedure in enumerate(procedures):
+                if procedure == 'banking.bootstrap':
+                    rows[index] = {'error': {'json': {'message': 'PRIVATE_SQL_STACK_SERVICE_TOKEN', 'code': -32603, 'data': {'code': 'INTERNAL_SERVER_ERROR', 'httpStatus': 500}}}}
+            route.fulfill(response=response, status=207, json=rows if isinstance(payload, list) else rows[0])
+        failure.route('**/api/trpc/*banking.bootstrap*', fail)
         fp = failure.new_page()
         fp.goto(base + '/banking/dashboard')
         expect(fp.get_by_text('We could not load your banking workspace.', exact=False)).to_be_visible()

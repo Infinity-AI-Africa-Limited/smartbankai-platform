@@ -30,6 +30,12 @@ import { ActivityNavigation } from "@/components/banking/ActivityNavigation";
 import { SpendingDonut } from "@/components/banking/SpendingDonut";
 import { ConnectionNotice } from "@/components/banking/ConnectionNotice";
 import {
+  CustomerServices,
+  ServicesDirectory,
+} from "@/components/banking/CustomerServices";
+import { customerRoute, SERVICE_VIEWS } from "@shared/customer-services";
+import { useCustomerNavigation } from "@/hooks/customer/useCustomerNavigation";
+import {
   useActivityViewState,
   sampleViewRows,
   sampleViewError,
@@ -75,7 +81,7 @@ function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
           {data.accounts.map(a => (
             <div key={a.id}>
               <div>
-                <span>{a.name}</span>
+                <Link href={`${prefix}/accounts`}>{a.name}</Link>
                 <small>{a.maskedAccount}</small>
               </div>
               <strong>
@@ -121,19 +127,34 @@ function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
   );
 }
 export default function CustomerBanking() {
+  const { user, scopeKey, scopeReady } = useAuth();
+  if (scopeReady === false || !user || user.isActive === false)
+    return (
+      <BankShell>
+        <p role="status">
+          Your authenticated workspace is unavailable until its scope is loaded.
+        </p>
+      </BankShell>
+    );
+  return <ScopedCustomerBanking key={scopeKey} />;
+}
+
+function ScopedCustomerBanking() {
   const [location, navigate] = useLocation();
   const { user } = useAuth();
   const online = useBrowserOnline();
   const activityView = useActivityViewState();
   const mobile = location.startsWith("/app");
   const prefix = mobile ? "/app" : "/banking";
-  const view = location.split("/")[2] ?? "dashboard";
-  const caseId = view === "review" ? location.split("/")[3] : undefined;
+  const route = customerRoute(location);
+  const view = route.view;
+  const caseId = route.caseId;
   const bootstrap = trpc.banking.bootstrap.useQuery(undefined, {
     enabled: !!user,
     retry: false,
     refetchOnReconnect: false,
   });
+  useCustomerNavigation(location, !!user && !!bootstrap.data);
   const currentCase = trpc.banking.case.useQuery(
     { caseId: caseId ?? "00000000-0000-4000-8000-000000000000" },
     {
@@ -150,8 +171,9 @@ export default function CustomerBanking() {
   } | null>(null);
   const [activitySearch, setActivitySearch] = useState("");
   const data = bootstrap.data;
-  const home = ["dashboard", "home", "login"].includes(view);
-  const help = ["help", "cards", "loans", "payments"].includes(view);
+  const home = ["dashboard", "home", "login"].includes(view ?? "");
+  const help = view === "help";
+  const service = !!view && (SERVICE_VIEWS as readonly string[]).includes(view);
   const prepared = (id: string) => {
     void trpc;
     navigate(`${prefix}/review/${id}`);
@@ -182,6 +204,18 @@ export default function CustomerBanking() {
         answer.result.card && (
           <>
             <Insight card={answer.result.card} />
+            {answer.result.card.type !== "activity" && (
+              <div className="sb-services sb-service-links">
+                <Link
+                  href={`${prefix}/${answer.result.card.type === "bills" ? "payments" : answer.result.card.type === "credit" ? "loans" : answer.result.card.type === "balance" ? "accounts" : "support"}`}
+                >
+                  Open related service / get help
+                </Link>
+                <Link href={`${prefix}/savings`}>
+                  Review a savings suggestion
+                </Link>
+              </div>
+            )}
             {answer.result.card.type === "activity" && (
               <Link
                 className="sb-button secondary"
@@ -233,7 +267,7 @@ export default function CustomerBanking() {
           prefix={prefix}
         />
       )}
-      {data?.mode === "disconnected" && !help && (
+      {data?.mode === "disconnected" && !help && !service && !!view && (
         <section className="sb-panel sb-disconnected">
           <Landmark size={36} />
           <h1>Your live banking workspace is unavailable.</h1>
@@ -413,7 +447,7 @@ export default function CustomerBanking() {
                           {
                             type: "bills",
                             title: "A heads-up on bills",
-                            detail: "See what's coming up this week",
+                            detail: "Sample due dates · December 2026",
                             icon: Landmark,
                             prompt: "Show bills due this week",
                           },
@@ -448,6 +482,7 @@ export default function CustomerBanking() {
                 </div>
                 <AccountPanel data={data} prefix={prefix} />
               </div>
+              <ServicesDirectory prefix={prefix} compact />
             </>
           )}
           {view === "assistant" && (
@@ -562,7 +597,13 @@ export default function CustomerBanking() {
                     : undefined
                 }
               />
-            ) : currentCase.data ? (
+            ) : currentCase.data &&
+              currentCase.data.userId === user?.id &&
+              currentCase.data.tenantId ===
+                (user?.tenantId ??
+                  (["platform_owner", "admin"].includes(user?.role ?? "")
+                    ? 0
+                    : undefined)) ? (
               <ReviewPanel
                 key={currentCase.data.id}
                 state={currentCase.data}
@@ -573,38 +614,66 @@ export default function CustomerBanking() {
                 }}
               />
             ) : null)}
-          {view === "transactions" && (
+          {(view === "transactions" || view === "statements") && (
             <>
               <div className="sb-page-heading">
                 <span className="sb-eyebrow">EVERY STEP, IN ONE PLACE</span>
-                <h1>Your money has a story.</h1>
+                <h1>
+                  {view === "statements"
+                    ? "Sample reports, not bank statements."
+                    : "Your money has a story."}
+                </h1>
                 <p>
                   Track your approval cases and explore the illustrative
                   statement.
                 </p>
+                {view === "statements" && (
+                  <p>
+                    The six illustrative entries are unassigned to any account.
+                    Reuse the Activity filters and existing local CSV/PDF below.
+                    Official account-specific statements, opening/closing
+                    balances and bank signatures are unavailable; ask your bank
+                    through its verified channel.
+                  </p>
+                )}
               </div>
               <Activity data={data} prefix={prefix} view={activityView} />
             </>
           )}
         </>
       )}
+      {service && view && (
+        <CustomerServices
+          key={`${prefix}/${view}`}
+          view={view}
+          prefix={prefix}
+          data={data}
+        />
+      )}
+      {!view && (
+        <section className="sb-services sb-panel">
+          <h1>This customer page does not exist.</h1>
+          <p>
+            Choose a known destination. No instruction or bank action was
+            submitted.
+          </p>
+          <div className="sb-actions">
+            <Link href={`${prefix}/${mobile ? "home" : "dashboard"}`}>
+              Return home
+            </Link>
+            <Link href={`${prefix}/services`}>Open Services</Link>
+            <Link href={`${prefix}/help`}>Get help</Link>
+          </div>
+        </section>
+      )}
       {help && data && (
         <div className="sb-help-page">
           <div className="sb-page-heading">
             <span className="sb-eyebrow">CLEAR ANSWERS. HUMAN CONTROL.</span>
-            <h1>
-              {view === "cards"
-                ? "Your cards stay under your control."
-                : view === "loans"
-                  ? "Understand before you borrow."
-                  : view === "payments"
-                    ? "Bills, without the guesswork."
-                    : "A little clarity goes a long way."}
-            </h1>
+            <h1>A little clarity goes a long way.</h1>
             <p>
-              {["cards", "loans", "payments"].includes(view)
-                ? "Live card servicing, lending and bill-payment adapters are not connected. No card change, loan application or bill payment can be submitted from this preview."
-                : "SmartBank helps you prepare and understand. Your bank retains authority over your account."}
+              SmartBank helps you prepare and understand. Your bank retains
+              authority over your account.
             </p>
           </div>
           <div className="sb-help-grid">
@@ -633,9 +702,27 @@ export default function CustomerBanking() {
               </article>
             ))}
           </div>
-          <Link className="sb-button" href={`${prefix}/assistant`}>
-            Ask a banking question <Sparkles size={17} />
-          </Link>
+          <div className="sb-services">
+            <p>
+              Internal experience guidance v2 · last reviewed 2026-12-10. This
+              is not bank policy. Live bank support is unavailable; no emergency
+              response is promised.
+            </p>
+            <Link className="sb-button" href={`${prefix}/support`}>
+              Prepare internal support summary
+            </Link>
+          </div>
+          {data.mode === "sandbox" ? (
+            <Link className="sb-button" href={`${prefix}/assistant`}>
+              Ask a banking question <Sparkles size={17} />
+            </Link>
+          ) : (
+            <p>
+              Ask is unavailable while live banking is disconnected. Read the
+              static guidance above or review the internal support options.
+            </p>
+          )}
+          <ServicesDirectory prefix={prefix} />
         </div>
       )}
     </BankShell>

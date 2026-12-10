@@ -337,3 +337,22 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Complete independent integrated review, fix reported contrast exceptions and record measured checks
 - [x] Mirror organisation PR #21 / personal PR #11 and update Claude context; save the final managed checkpoint for delivery
 - [x] Remove private test sessions and enforce required CI verification on both exact mirrored checkpoint heads before delivery
+
+## Integrated platform prototype completion — December 2026
+- [x] Audit customer mobile web, retail web, tenant operations, owner administration, shared backend and persistence; list 16 buildable capability gaps before implementation
+- [x] Harden active/role/tenant/resource authorization, minimize browser DTOs and remove fabricated health/credit/LLM fallbacks
+- [x] Implement transactional tenant/membership lifecycle and eight disabled-agent provisioning with reason/version/self-lockout safeguards
+- [x] Add nine scoped servicing tables, payload-bound atomic command/event/notification persistence and strict request/invoice state transitions
+- [x] Add owned synthetic account/profile/payee directory, non-executable drafts, reviewed consent-based support and durable recipient inbox
+- [x] Complete shared customer services/navigation, desktop Ask continuity, deterministic explanations, transaction details/help and honest bill/card/loan/savings continuations
+- [x] Implement tenant review/support workspace, versioned inert settings, audit/report downloads and exact NGN owner invoice lifecycle/CSV
+- [x] Apply only reviewed additive servicing SQL after preview prerequisite/duplicate/orphan checks; preserve old schema snapshot entries and document historical drift
+- [x] Remediate independent lifecycle/audience/privacy/auth-scope/unknown-command/key-history/destination/reason findings and pass focused re-review
+- [x] Pass frozen install, application/test TypeScript, 1,501 tests across 34 files, ten real-SQL groups, audit, independent pinned ML contract and production build
+- [x] Pass all six retained banking browser suites plus the actual cross-portal suite, including 390px/320px layouts and real downloads; inspect final screenshots
+- [x] Remove validated synthetic SQL fixtures/locks, private sessions and transient Python bytecode after verification
+- [x] Update completion matrix, migration/rollback instructions and Claude context with measured results and recovery-memory limits
+- [x] Open authoritative organisation PR #22 and personal mirror #12 on the developed stacked baseline without merging main
+- [x] Enforce final delivery gate: save and mirror the managed checkpoint, then verify verification/build/isolated-SQL CI on that exact head in both PRs
+
+Native app distribution, live-bank/signing/provider integrations, bank-approved deployment controls/UAT, historical migration-chain reconciliation and deferred ML activation remain separate work, not completed production capabilities.

@@ -29,6 +29,13 @@
       "when": 1796891564393,
       "tag": "0003_conversation_banking",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1796938540266,
+      "tag": "0004_internal_servicing",
+      "breakpoints": true
     }
   ]
 }
