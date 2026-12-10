@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import {
   ArrowUpRight,
@@ -14,6 +14,8 @@ import { getLoginUrl } from "@/const";
 import { useQueryClient } from "@tanstack/react-query";
 import { getQueryKey } from "@trpc/react-query";
 import { trpc } from "@/lib/trpc";
+import { useBrowserOnline } from "@/hooks/useBrowserOnline";
+import { ErrorNotice } from "./TaskCards";
 
 export function BankMark() {
   return (
@@ -34,11 +36,20 @@ export function BankShell({
   const [location] = useLocation();
   const mobile = location.startsWith("/app");
   const prefix = mobile ? "/app" : "/banking";
-  const { user, loading, logout } = useAuth();
+  const { user, loading, error, refresh, logout } = useAuth();
+  const online = useBrowserOnline();
   const queryClient = useQueryClient();
+  const [workspaceClosed, setWorkspaceClosed] = useState(false);
   const signOut = async () => {
+    setWorkspaceClosed(true);
+    queryClient.removeQueries({ queryKey: getQueryKey(trpc.banking) });
+    if (!online) return;
     try {
       await logout();
+      // Never reopen banking content if the session-clearing read still finds a user.
+      if (queryClient.getQueryData(getQueryKey(trpc.auth.me, undefined, "query")) === null) setWorkspaceClosed(false);
+    } catch {
+      // Keep customer content closed; completion requires an explicit retry.
     } finally {
       queryClient.removeQueries({ queryKey: getQueryKey(trpc.banking) });
     }
@@ -68,7 +79,7 @@ export function BankShell({
               <small>by Infinity AI</small>
             </span>
           </Link>
-          {user && (
+          {user && !workspaceClosed && (
             <nav className="sb-desktop-nav" aria-label="Banking navigation">
               {nav.map(n => (
                 <Link
@@ -87,7 +98,7 @@ export function BankShell({
             <span className="sb-session">
               <ShieldCheck size={14} /> You stay in control
             </span>
-            {user && (
+            {user && !workspaceClosed && (
               <>
                 <span className="sb-avatar" title={user.name ?? "Your profile"}>
                   {user.name?.charAt(0) ?? "U"}
@@ -104,11 +115,49 @@ export function BankShell({
           </div>
         </div>
       </header>
-      {loading ? (
+      {workspaceClosed ? (
+        <main id="banking-main" className="sb-content sb-signin">
+          <h1>Your workspace is closed on this screen</h1>
+          <p>
+            {!online
+              ? "You're offline. Reconnect and finish signing out to clear your browser session. Signing out will not be submitted automatically."
+              : "Finish signing out to clear your browser session. Banking content stays hidden until you finish."}
+          </p>
+          <button
+            className="sb-button"
+            disabled={!online || loading}
+            onClick={() => {
+              void signOut();
+            }}
+          >
+            Finish signing out <LogOut size={16} />
+          </button>
+        </main>
+      ) : loading && online ? (
         <main id="banking-main" className="sb-content">
           <div className="sb-loading" role="status">
             Opening your banking experience…
           </div>
+        </main>
+      ) : !user && (error || !online) ? (
+        <main id="banking-main" className="sb-content sb-signin">
+          <h1>
+            {!online ? "You're offline" : "We couldn't check your session"}
+          </h1>
+          <ErrorNotice
+            message={
+              !online
+                ? "Reconnect to the internet to open your secure workspace. No banking action is queued or automatically retried."
+                : "Your session could not be verified. Refresh to check again; a connection problem does not mean you are signed out."
+            }
+            retry={
+              online
+                ? () => {
+                    void refresh();
+                  }
+                : undefined
+            }
+          />
         </main>
       ) : !user ? (
         <main id="banking-main" className="sb-content sb-signin">
@@ -142,7 +191,9 @@ export function BankShell({
         <>
           <div className="sb-notice">
             <span className="sb-dot" />
-            {notice ?? "Loading bank connection status…"}
+            {!online
+              ? "Offline · loaded samples only. Live status is unverified; no payment is queued."
+              : (notice ?? "Loading bank connection status…")}
           </div>
           <main id="banking-main" className="sb-content">
             {children}

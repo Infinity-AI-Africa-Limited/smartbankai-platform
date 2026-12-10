@@ -23,6 +23,8 @@ import {
 } from "@shared/banking";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../../server/routers";
+import { useBrowserOnline } from "@/hooks/useBrowserOnline";
+import { customerReadErrorMessage } from "@shared/customer-availability";
 
 export type Bootstrap = inferRouterOutputs<AppRouter>["banking"]["bootstrap"];
 export function ErrorNotice({
@@ -252,10 +254,14 @@ export function AskComposer({
   initial?: string;
   disabled?: boolean;
 }) {
+  const online = useBrowserOnline();
   const [draft, setDraft] = useState(initial);
-  const intent = trpc.banking.intent.useMutation();
+  const intent = trpc.banking.intent.useMutation({
+    networkMode: "always",
+    retry: false,
+  });
   const submit = (text: string) => {
-    if (!text.trim() || disabled) return;
+    if (!text.trim() || disabled || !online || intent.isPending) return;
     intent.mutate(
       { message: text.trim() },
       {
@@ -295,7 +301,7 @@ export function AskComposer({
         <button
           className="sb-submit"
           aria-label="Ask SmartBank"
-          disabled={disabled || intent.isPending || !draft.trim()}
+          disabled={!online || disabled || intent.isPending || !draft.trim()}
         >
           {intent.isPending ? (
             <span className="sb-spinner" />
@@ -308,7 +314,21 @@ export function AskComposer({
         <ShieldCheck size={12} /> A conversation can prepare a task. It cannot
         approve or send money.
       </div>
-      {intent.error && <ErrorNotice message={intent.error.message} />}
+      {!online && (
+        <p className="sb-offline-inline" role="status">
+          You can type a draft while offline. Reconnect before asking SmartBank.
+          Nothing is submitted automatically.
+        </p>
+      )}
+      {intent.error && (
+        <ErrorNotice
+          message={customerReadErrorMessage(
+            "assistant",
+            online,
+            intent.error.data?.code
+          )}
+        />
+      )}
       <div className="sb-suggestions">
         {[
           "Send ₦25,000 to Ada",
@@ -317,7 +337,7 @@ export function AskComposer({
         ].map(text => (
           <button
             key={text}
-            disabled={disabled || intent.isPending}
+            disabled={!online || disabled || intent.isPending}
             onClick={() => {
               setDraft(text);
               submit(text);
@@ -340,6 +360,7 @@ export function TransferForm({
   result?: IntentResult["transfer"];
   onPrepared: (id: string) => void;
 }) {
+  const online = useBrowserOnline();
   const [amount, setAmount] = useState(result?.amount ?? "");
   const [beneficiary, setBeneficiary] = useState(
     result?.candidates.length === 1 ? result.candidates[0].id : ""
@@ -351,6 +372,8 @@ export function TransferForm({
   );
   const keys = useRef(new Map<string, string>());
   const prepare = trpc.banking.prepare.useMutation({
+    networkMode: "always",
+    retry: false,
     onSuccess: state => onPrepared(state.id),
   });
   const [validation, setValidation] = useState("");
@@ -362,6 +385,7 @@ export function TransferForm({
       className="sb-panel sb-transfer-form"
       onSubmit={e => {
         e.preventDefault();
+        if (!online || prepare.isPending || data.mode !== "sandbox") return;
         if (
           !beneficiary ||
           !/^\d+(\.\d{1,2})?$/.test(amount) ||
@@ -476,12 +500,25 @@ export function TransferForm({
           Limit ₦500,000 per transfer. No real money moves.
         </span>
       </div>
+      {!online && (
+        <p className="sb-offline-inline" role="status">
+          Your draft stays on this screen. Reconnect before creating a review;
+          it will not be submitted automatically.
+        </p>
+      )}
       {(validation || prepare.error) && (
-        <ErrorNotice message={validation || prepare.error!.message} />
+        <ErrorNotice
+          message={
+            validation ||
+            (prepare.error?.data?.code === "UNAUTHORIZED"
+              ? "Your session may have expired. Sign in again, then check your existing Activity before creating another review."
+              : "We could not verify whether the review was created. Check your existing Activity before trying again; no payment has been sent from this form.")
+          }
+        />
       )}
       <button
         className="sb-button sb-full"
-        disabled={prepare.isPending || data.mode !== "sandbox"}
+        disabled={!online || prepare.isPending || data.mode !== "sandbox"}
       >
         {prepare.isPending ? "Saving your review…" : "Create transfer review"}
         <ArrowRight size={17} />
