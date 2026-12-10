@@ -1,0 +1,70 @@
+name: SmartBank AI Platform CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Type-check, test, and verify ML compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout platform
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify TypeScript
+        run: pnpm check
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Read the pinned ML contract revision
+        id: ml-contract
+        run: |
+          echo "revision=$(node -p 'require("./contracts/ml-orchestrator.compatibility.json").pinnedMlCommit')" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout authoritative companion ML contract
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Infinity-AI-Africa-Limited/smartbankAI-ml
+          ref: ${{ steps.ml-contract.outputs.revision }}
+          path: .ml-contract-source
+          token: ${{ secrets.ML_CONTRACT_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Verify pinned ML API contract
+        env:
+          ML_CONTRACT_PATH: .ml-contract-source/contracts/ml-orchestrator.v1.openapi.yaml
+          ML_CONTRACT_REVISION: ${{ steps.ml-contract.outputs.revision }}
+        run: node scripts/check-ml-contract.mjs
+
+  build:
+    name: Build platform
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build

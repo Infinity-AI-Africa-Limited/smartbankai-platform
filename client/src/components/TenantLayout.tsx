@@ -40,6 +40,7 @@ const navItems: NavItem[] = [
     ],
   },
   { label: "Customers", icon: <Users size={16} />, path: "/tenant/customers" },
+  { label: "Approval cases", icon: <ShieldCheck size={16} />, path: "/tenant/approval-cases" },
   { label: "Transactions", icon: <Activity size={16} />, path: "/tenant/transactions" },
   { label: "Channel Analytics", icon: <Globe size={16} />, path: "/tenant/channels" },
   { label: "AML & Compliance", icon: <AlertTriangle size={16} />, path: "/tenant/aml-compliance", badge: "3" },

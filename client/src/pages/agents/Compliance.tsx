@@ -34,8 +34,15 @@ const CBN_TEMPLATES = [
 export default function Compliance() {
   const [activeTab, setActiveTab] = useState<"reports" | "aml" | "audit">("reports");
   const [selectedPeriod, setSelectedPeriod] = useState("Q2-2026");
+  const [amlAdvisorySummary, setAmlAdvisorySummary] = useState<{
+    status: string;
+    recommendation: string | null;
+    confidence: number | null;
+    decisionId: string;
+  } | null>(null);
   const reportsQuery = trpc.compliance.reports.useQuery({});
   const amlQuery = trpc.compliance.amlAlerts.useQuery({});
+  const transactionsQuery = trpc.fraud.transactions.useQuery({ tenantId: 4, limit: 30 });
   const auditQuery = trpc.compliance.auditLogs.useQuery({});
   const generateMutation = trpc.compliance.generateReport.useMutation({
     onSuccess: (d) => { toast.success(d.message); reportsQuery.refetch(); },
@@ -45,9 +52,38 @@ export default function Compliance() {
   const reports = reportsQuery.data ?? [];
   const alerts = amlQuery.data ?? [];
   const logs = auditQuery.data ?? [];
+  const transactions = transactionsQuery.data ?? [];
 
   const openAlerts = alerts.filter((a) => a.status === "open").length;
   const criticalAlerts = alerts.filter((a) => a.severity === "critical").length;
+  const amlAdvisory = trpc.compliance.analyseTransaction.useMutation({
+    onSuccess: (result) => {
+      setAmlAdvisorySummary({
+        status: result.status,
+        recommendation: result.recommendation ?? null,
+        confidence: result.confidence ?? null,
+        decisionId: result.decision_id,
+      });
+      toast.success(result.status === "advisory" ? "AML advisory recorded for human review" : "AML service unavailable — review is required");
+    },
+    onError: (error) => toast.error(error.message),
+  });
+
+  const analyseAml = () => {
+    const transaction = transactions[0];
+    if (!transaction) return toast.info("No transaction is available for AML advisory analysis");
+    const createdAt = new Date(transaction.createdAt);
+    const channelMap: Record<string, "web" | "mobile" | "ussd" | "pos" | "atm" | "branch" | "api"> = {
+      web_banking: "web", mobile_app: "mobile", web: "web", mobile: "mobile", ussd: "ussd", pos: "pos", atm: "atm", branch: "branch", api: "api",
+    };
+    amlAdvisory.mutate({
+      tenantId: Number(transaction.tenantId ?? 4),
+      payload: {
+        transaction_id: String(transaction.transactionRef), amount_ngn: Number(transaction.amount),
+        channel: channelMap[String(transaction.channel)] ?? "mobile", hour_of_day: createdAt.getHours(), day_of_week: createdAt.getDay(),
+      },
+    });
+  };
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -179,8 +215,25 @@ export default function Compliance() {
         <div className="rounded-xl border border-[#1E2A3A] overflow-hidden" style={{ background: "#111827" }}>
           <div className="p-4 border-b border-[#1E2A3A] flex items-center justify-between">
             <h3 className="text-sm font-semibold text-white">AML Alert Management</h3>
-            <Badge className="bg-red-500/10 text-red-400 border-red-500/20 text-[10px]">{openAlerts} Open</Badge>
+            <div className="flex items-center gap-2">
+              <Badge className="bg-red-500/10 text-red-400 border-red-500/20 text-[10px]">{openAlerts} Open</Badge>
+              <Button size="sm" className="h-7 text-[10px] gradient-brand text-white" onClick={analyseAml} disabled={amlAdvisory.isPending}>
+                <Shield className="h-3 w-3 mr-1" /> {amlAdvisory.isPending ? "Analysing" : "Run advisory"}
+              </Button>
+            </div>
           </div>
+          {amlAdvisorySummary && (
+            <div role="status" className="mx-4 mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">
+              <div className="font-semibold">AI AML advisory — human review required</div>
+              <p className="mt-1 text-amber-50/90">
+                {amlAdvisorySummary.recommendation ?? "No automated decision is available. Escalate this item to an authorised compliance reviewer."}
+              </p>
+              <p className="mt-1 text-amber-200/70">
+                Status: {amlAdvisorySummary.status} · Decision ID: {amlAdvisorySummary.decisionId}
+                {amlAdvisorySummary.confidence !== null ? ` · Confidence: ${(amlAdvisorySummary.confidence * 100).toFixed(0)}%` : ""}
+              </p>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
