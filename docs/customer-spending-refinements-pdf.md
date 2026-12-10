@@ -51,3 +51,9 @@ Independent UI review identified hover-only Escape and incomplete-native-date is
 jsPDF's fixed default initial-view `OpenAction` line is blanked with equal-length ASCII spaces. This removes that viewer instruction without moving byte offsets or changing stream lengths. The pinned-version regression independently validates xref offsets, stream lengths and the absence of active-content dictionaries. Re-review this small compatibility step on any jsPDF upgrade. Dev-only note: allow Vite's first `jspdf` dependency optimization/reload to settle before testing a delayed lazy import; the production build has no HMR reload.
 
 Private short-lived browser session JSON and its generator were removed after verification. No account record, role, schema or signing workflow was changed for this feature.
+
+## Review delivery
+
+The authoritative change is [organisation PR #19](https://github.com/Infinity-AI-Africa-Limited/smartbankai-platform/pull/19), mirrored as [personal PR #9](https://github.com/MistaRichMan/smartbankai/pull/9). The base is `manus/guidance-motion-control`, not main. Review sequence extends through #14 → #15 → #16 → #17 → #18 → #19. Both PRs remain open for Claude Code; Manus does not merge them.
+
+The final managed checkpoint is mirrored to both feature branches. Delivery is blocked until `Type-check, test, and verify ML compatibility` and `Build platform` succeed on that identical exact head in both repositories. The default branches remain unchanged. Their outstanding GitHub dependency alerts need the earlier security PR to merge and rescan; a clean feature-branch registry audit does not dismiss default-branch alerts.

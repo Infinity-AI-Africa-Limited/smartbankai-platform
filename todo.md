@@ -312,6 +312,6 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Add accessible hover/focus/touch transaction details with Escape dismissal and no animations
 - [x] Verify report allowlist, exact totals, Unicode rendering, pagination and privacy
 - [x] Run frozen install, TypeScript, tests, audit, independent contract, build and SQL-backed browser regressions
-- [ ] Update Claude handoff; mirror new review PR without merging main
-- [ ] Save final checkpoint and verify required CI on both exact delivered heads
+- [x] Update Claude handoff; mirror new review PR without merging main
+- [x] Gate final delivery on a saved checkpoint and required CI on both exact mirrored heads
 - [x] Remove private short-lived browser test sessions after verification
