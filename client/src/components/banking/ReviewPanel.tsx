@@ -14,6 +14,11 @@ import {
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import {
+  approvalStep,
+  initialSigningMethod,
+  signingAvailability,
+} from "@shared/signing-guidance";
+import {
   formatMoney,
   statusLabels,
   type ApprovalCase,
@@ -33,16 +38,44 @@ export function ReviewPanel({
   refresh: () => void;
 }) {
   const utils = trpc.useUtils();
-  const [method, setMethod] = useState<CredentialId>("hardware-key");
+  const attempt = state.attempts.at(-1);
+  const [method, setMethod] = useState<CredentialId | undefined>(() =>
+    initialSigningMethod(state.attempts, data.credentials)
+  );
+  const [fallbackOpen, setFallbackOpen] = useState(false);
+  const [keyboard, setKeyboard] = useState(false);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const focusNext = useRef(false);
+  const stepHasFocus = useRef(false);
   const [checked, setChecked] = useState(false);
   const [lostResponse, setLostResponse] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [copied, setCopied] = useState(false);
   const keys = useRef(new Map<string, string>());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    let deadlineObserved = Date.now() >= state.expiresAt;
+    const t = setInterval(() => {
+      const timestamp = Date.now();
+      if (!deadlineObserved && timestamp >= state.expiresAt) {
+        deadlineObserved = true;
+        // Capture ownership before React detaches a focused expired control.
+        if (
+          !["confirmed", "outcome_unknown", "cancelled"].includes(
+            state.status
+          ) &&
+          stepHeading.current?.parentElement?.contains(document.activeElement)
+        ) {
+          focusNext.current = true;
+        }
+      }
+      setNow(timestamp);
+    }, 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [state.expiresAt, state.status]);
+  useEffect(() => {
+    if (attempt) setMethod(attempt.method);
+    setFallbackOpen(false);
+  }, [attempt?.id]);
   const cancelCaseReads = () => utils.banking.case.cancel({ caseId: state.id });
   const update = async (next: ApprovalCase) => {
     await cancelCaseReads();
@@ -117,10 +150,15 @@ export function ReviewPanel({
     reconcile,
     recovery,
   ].find(m => m.error)?.error;
-  const attempt = state.attempts[state.attempts.length - 1];
   const expired =
     now >= state.expiresAt &&
     !["confirmed", "outcome_unknown", "cancelled"].includes(state.status);
+  useEffect(() => {
+    if (focusNext.current || stepHasFocus.current) {
+      stepHeading.current?.focus({ preventScroll: true });
+      focusNext.current = false;
+    }
+  }, [state.status, attempt?.id, expired]);
   const attemptExpired = !!attempt && now >= attempt.expiresAt;
   const remaining = Math.max(
     0,
@@ -130,9 +168,30 @@ export function ReviewPanel({
   const final =
     ["confirmed", "cancelled", "expired"].includes(state.status) || expired;
   const status = expired ? "expired" : state.status;
-  const methods = (
+  const step = approvalStep(state.status, expired);
+  const selectedAllowed = data.credentials.some(
+    c =>
+      c.id === method && c.eligibility.allowed && c.id !== "authenticator-otp"
+  );
+  const availability = signingAvailability(
+    {
+      status: state.status,
+      caseExpiresAt: state.expiresAt,
+      attemptExpiresAt: attempt?.expiresAt,
+      attemptStatus: attempt?.status,
+      activeMethod: attempt?.method,
+      selectedMethod: method,
+      selectedAllowed,
+      switchCount: state.switchCount,
+      maxSwitches: state.policy.maxSwitches,
+      failureCount: state.failureCount,
+      maxFailures: state.policy.maxFailures,
+    },
+    now
+  );
+  const methods = (legend: string) => (
     <fieldset className="sb-methods">
-      <legend>Authorisation method</legend>
+      <legend>{legend}</legend>
       {data.credentials.map(c => (
         <label
           key={c.id}
@@ -143,7 +202,9 @@ export function ReviewPanel({
             name="method"
             value={c.id}
             checked={method === c.id}
-            disabled={!c.eligibility.allowed || busy}
+            disabled={
+              !c.eligibility.allowed || c.id === "authenticator-otp" || busy
+            }
             onChange={() => setMethod(c.id)}
           />
           {c.id === "hardware-key" ? (
@@ -284,197 +345,323 @@ export function ReviewPanel({
           </button>
         </details>
         {error && <ErrorNotice message={error.message} retry={refresh} />}
-        {!final && state.status === "review" && (
-          <div className="sb-authorisation">
-            {methods}
-            <label className="sb-checkbox">
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={e => setChecked(e.target.checked)}
-              />
-              I checked the beneficiary, account ending, amount, fee and timing.
-            </label>
-            <button
-              className="sb-button sb-full"
-              disabled={!checked || busy}
-              onClick={() =>
-                begin.mutate({
-                  ...command("begin", method),
-                  method,
-                  reviewedDigest: state.envelopeDigest,
-                })
-              }
-            >
-              {begin.isPending
-                ? "Starting authorisation…"
-                : "Review checked · continue"}
-              <ArrowRight size={17} />
-            </button>
-          </div>
-        )}
-        {!final && state.status === "awaiting_approval" && attempt && (
-          <div className="sb-authorisation">
-            <div className="sb-signing">
-              <KeyRound size={28} />
-              <div>
-                <h3>
-                  {attempt.method === "hardware-key"
-                    ? "Use your hardware key"
-                    : "Approve on your mobile signer"}
-                </h3>
-                <p>
-                  This preview simulates the bank signing step. It does not
-                  access a real key, biometric or token.
-                </p>
-              </div>
-            </div>
-            <div className="sb-expiry">
-              <Clock3 size={14} />
-              {attemptExpired
-                ? "Challenge expired — request a fresh attempt"
-                : `Challenge expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`}
-            </div>
-            <button
-              className="sb-button sb-full"
-              disabled={busy || attemptExpired || attempt.status !== "pending"}
-              onClick={() =>
-                approve.mutate({
-                  ...command("approve", attempt.id),
-                  attemptId: attempt.id,
-                  proof: `simulate:${attempt.challenge}`,
-                })
-              }
-            >
-              {approve.isPending
-                ? "Recording simulated approval…"
-                : "Simulate my authorisation"}
-              <Fingerprint size={18} />
-            </button>
-            <details className="sb-fallback" open={attemptExpired}>
-              <summary>
-                {attemptExpired
-                  ? "Request a new challenge"
-                  : "Key unavailable? Change authorisation method"}
-              </summary>
-              {methods}
-              <p>
-                Switching invalidates the old challenge. Accepted approvals,
-                failure counts and the case deadline do not reset.{" "}
-                {state.switchCount} of {state.policy.maxSwitches} switches used.
+        <div
+          key={`${state.status}:${attempt?.id ?? "review"}:${expired}`}
+          className={`sb-guided-step ${keyboard ? "sb-instant" : ""}`}
+          onKeyDownCapture={() => setKeyboard(true)}
+          onPointerDownCapture={() => setKeyboard(false)}
+          onFocusCapture={() => {
+            stepHasFocus.current = true;
+          }}
+          onBlurCapture={e => {
+            stepHasFocus.current =
+              !!e.relatedTarget &&
+              e.currentTarget.contains(e.relatedTarget as Node);
+          }}
+          onClickCapture={e => {
+            if ((e.target as HTMLElement).closest("button"))
+              focusNext.current = true;
+          }}
+        >
+          <h2 className="sb-step-title" ref={stepHeading} tabIndex={-1}>
+            <span aria-hidden="true">
+              {String(step.number).padStart(2, "0")}
+            </span>
+            {step.title}
+          </h2>
+          <p className="sb-sr-only" role="status">
+            Step {step.number} of 5: {step.title}
+            {attempt
+              ? ` · Active method: ${attempt.method === "hardware-key" ? "hardware key" : "mobile signer"}`
+              : ""}
+          </p>
+          {!final && state.status === "review" && (
+            <div className="sb-authorisation">
+              {methods("2 · Choose an enrolled signing credential")}
+              <p className="sb-guidance-note">
+                Hardware key or software token: both must sign these exact
+                details. A login OTP stays unavailable.
               </p>
+              <label className="sb-checkbox">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={e => setChecked(e.target.checked)}
+                />
+                I checked the beneficiary, account ending, amount, fee and
+                timing.
+              </label>
               <button
-                className="sb-button secondary sb-full"
-                disabled={busy || state.switchCount >= state.policy.maxSwitches}
-                onClick={() =>
-                  switchMethod.mutate({
-                    ...command("switch", `${method}:${attempt.id}`),
+                className="sb-button sb-full"
+                disabled={
+                  !checked ||
+                  !selectedAllowed ||
+                  busy ||
+                  state.failureCount >= state.policy.maxFailures
+                }
+                onClick={() => {
+                  if (!method) return;
+                  begin.mutate({
+                    ...command("begin", method),
                     method,
-                    oldAttemptId: attempt.id,
-                    reason: attemptExpired
-                      ? "challenge_expired"
-                      : method === "mobile-signer"
-                        ? "hardware_unavailable"
-                        : "retry",
+                    reviewedDigest: state.envelopeDigest,
+                  });
+                }}
+              >
+                {begin.isPending
+                  ? "Starting authorisation…"
+                  : "Review checked · continue"}
+                <ArrowRight size={17} />
+              </button>
+            </div>
+          )}
+          {!final && state.status === "awaiting_approval" && attempt && (
+            <div className="sb-authorisation">
+              <div className="sb-signing">
+                {attempt.method === "hardware-key" ? (
+                  <KeyRound size={28} />
+                ) : (
+                  <Smartphone size={28} />
+                )}
+                <div>
+                  <h3>
+                    {attempt.method === "hardware-key"
+                      ? "Use your hardware key"
+                      : "Approve on your mobile signer"}
+                  </h3>
+                  <p>
+                    This preview simulates the bank signing step. It does not
+                    access a real key, biometric or token.
+                  </p>
+                </div>
+              </div>
+              <p className="sb-active-method">
+                Active challenge:{" "}
+                {data.credentials.find(c => c.id === attempt.method)?.label ??
+                  attempt.method}{" "}
+                · attempt {attempt.generation}
+              </p>
+              <ol className="sb-signing-instructions">
+                <li>
+                  {attempt.method === "hardware-key"
+                    ? "Have your already-enrolled hardware key ready. In a connected bank journey, connect or tap it when the bank requests."
+                    : "Have your already-enrolled mobile signing app ready. A login authenticator or one-time code is not a replacement signer."}
+                </li>
+                <li>
+                  Compare the beneficiary, account ending, amount and fee with
+                  this locked review. Stop if any detail differs.
+                </li>
+                <li>
+                  For this preview, press “Simulate my authorisation” below. No
+                  key, PIN, biometric or OTP is collected.
+                </li>
+              </ol>
+              <div className="sb-expiry">
+                <Clock3 size={14} />
+                {attemptExpired
+                  ? "Challenge expired — request a fresh attempt"
+                  : `Challenge expires in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}`}
+              </div>
+              <button
+                className="sb-button sb-full"
+                disabled={busy || !availability.canAuthorise}
+                onClick={() =>
+                  approve.mutate({
+                    ...command("approve", attempt.id),
+                    attemptId: attempt.id,
+                    proof: `simulate:${attempt.challenge}`,
                   })
                 }
               >
-                Request {attemptExpired ? "fresh" : "replacement"} challenge{" "}
-                <RefreshCw size={15} />
+                {approve.isPending
+                  ? "Recording simulated approval…"
+                  : "Simulate my authorisation"}
+                <Fingerprint size={18} />
+              </button>
+              <section className="sb-fallback sb-guided-fallback">
+                <button
+                  type="button"
+                  className="sb-fallback-toggle"
+                  aria-expanded={fallbackOpen || attemptExpired}
+                  aria-controls="sb-replacement-choice"
+                  disabled={busy}
+                  onClick={() => setFallbackOpen(v => !v)}
+                >
+                  {attemptExpired
+                    ? "Request a new challenge"
+                    : attempt.method === "hardware-key"
+                      ? "Key unavailable? Change authorisation method"
+                      : "Mobile signer unavailable? Change authorisation method"}
+                  <RefreshCw size={15} />
+                </button>
+                {(fallbackOpen || attemptExpired) && (
+                  <div
+                    id="sb-replacement-choice"
+                    className="sb-replacement-choice"
+                  >
+                    <ol className="sb-signing-instructions">
+                      <li>
+                        Choose an eligible replacement below. Selecting it does
+                        not change the active challenge.
+                      </li>
+                      <li>
+                        Press “Request replacement challenge” to supersede the
+                        old challenge. Its later proof will be rejected.
+                      </li>
+                      <li>
+                        Follow the new credential instructions, authorise again
+                        only when requested, then separately confirm the
+                        transfer.
+                      </li>
+                    </ol>
+                    {methods(
+                      "Replacement credential · not active until requested"
+                    )}
+                    <p>
+                      Selected replacement:{" "}
+                      <strong>
+                        {data.credentials.find(c => c.id === method)?.label ??
+                          "None eligible"}
+                      </strong>
+                    </p>
+                    <p className="sb-fallback-policy">
+                      Switching invalidates the old challenge. Accepted
+                      approvals, failure counts and the case deadline do not
+                      reset. {state.switchCount} of {state.policy.maxSwitches}{" "}
+                      replacements used; {state.failureCount} of{" "}
+                      {state.policy.maxFailures} case failures. Server policy
+                      also checks account-wide limits.
+                    </p>
+                    <p>
+                      Case deadline:{" "}
+                      {new Date(state.expiresAt).toLocaleTimeString()}. A
+                      replacement cannot extend it.
+                    </p>
+                    {availability.replacementReason && (
+                      <p className="sb-guidance-note" role="status">
+                        {availability.replacementReason}
+                      </p>
+                    )}
+                    <button
+                      className="sb-button secondary sb-full"
+                      disabled={busy || !availability.canReplace}
+                      onClick={() => {
+                        if (!method) return;
+                        switchMethod.mutate({
+                          ...command("switch", `${method}:${attempt.id}`),
+                          method,
+                          oldAttemptId: attempt.id,
+                          reason: attemptExpired
+                            ? "challenge_expired"
+                            : method === "mobile-signer"
+                              ? "hardware_unavailable"
+                              : "retry",
+                        });
+                      }}
+                    >
+                      {switchMethod.isPending
+                        ? "Requesting replacement…"
+                        : attemptExpired
+                          ? "Request fresh challenge"
+                          : "Request replacement challenge"}
+                      <RefreshCw size={15} />
+                    </button>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+          {!final && state.status === "approved" && (
+            <div className="sb-authorisation">
+              <div className="sb-next">
+                <CheckCircle2 size={22} />
+                <p>
+                  Your simulated authorisation is recorded. The independent
+                  execution gate will check it again before dispatch.
+                </p>
+              </div>
+              <label className="sb-checkbox">
+                <input
+                  type="checkbox"
+                  checked={lostResponse}
+                  onChange={e => setLostResponse(e.target.checked)}
+                />
+                Test a lost bank response (sandbox only)
+              </label>
+              <button
+                className="sb-button sb-full"
+                disabled={busy}
+                onClick={() =>
+                  dispatch.mutate({
+                    ...command("dispatch", String(lostResponse)),
+                    simulateLostResponse: lostResponse,
+                  })
+                }
+              >
+                {dispatch.isPending
+                  ? "Checking and dispatching…"
+                  : "Confirm simulated transfer"}
+                <ArrowRight size={17} />
+              </button>
+            </div>
+          )}
+          {state.status === "outcome_unknown" && (
+            <div className="sb-authorisation">
+              <div className="sb-unknown">
+                <Clock3 size={20} />
+                <p>
+                  No final result is available in this case yet. The existing
+                  execution identity is retained.
+                </p>
+              </div>
+              <button
+                className="sb-button sb-full"
+                disabled={busy}
+                onClick={() => reconcile.mutate(command("reconcile"))}
+              >
+                {reconcile.isPending
+                  ? "Checking existing reference…"
+                  : "Check existing payment status"}
+                <RefreshCw size={16} />
+              </button>
+            </div>
+          )}
+          {state.status === "outcome_unknown" && (
+            <details className="sb-fallback">
+              <summary>Stalled simulator? Sandbox recovery options</summary>
+              <p>
+                This is not a bank retry. Explicit recovery can finish the
+                disconnected simulator with the same execution identity after a
+                local interruption. It is unavailable for live banking.
+              </p>
+              <button
+                className="sb-button secondary sb-full"
+                disabled={busy}
+                onClick={() => recovery.mutate(command("recover_sandbox"))}
+              >
+                Recover stalled simulator · same reference
               </button>
             </details>
-          </div>
-        )}
-        {!final && state.status === "approved" && (
-          <div className="sb-authorisation">
-            <div className="sb-next">
+          )}
+          {state.status === "confirmed" && (
+            <div className="sb-receipt">
               <CheckCircle2 size={22} />
-              <p>
-                Your simulated authorisation is recorded. The independent
-                execution gate will check it again before dispatch.
-              </p>
+              <strong>Sandbox receipt</strong>
+              <span>{state.execution.reference}</span>
+              <small>
+                {state.execution.confirmedAt &&
+                  new Date(state.execution.confirmedAt).toLocaleString()}{" "}
+                · No real money moved
+              </small>
             </div>
-            <label className="sb-checkbox">
-              <input
-                type="checkbox"
-                checked={lostResponse}
-                onChange={e => setLostResponse(e.target.checked)}
-              />
-              Test a lost bank response (sandbox only)
-            </label>
-            <button
-              className="sb-button sb-full"
-              disabled={busy}
-              onClick={() =>
-                dispatch.mutate({
-                  ...command("dispatch", String(lostResponse)),
-                  simulateLostResponse: lostResponse,
-                })
-              }
-            >
-              {dispatch.isPending
-                ? "Checking and dispatching…"
-                : "Confirm simulated transfer"}
-              <ArrowRight size={17} />
-            </button>
-          </div>
-        )}
-        {state.status === "outcome_unknown" && (
-          <div className="sb-authorisation">
-            <div className="sb-unknown">
-              <Clock3 size={20} />
-              <p>
-                No final result is available in this case yet. The existing
-                execution identity is retained.
-              </p>
+          )}
+          {(expired || state.status === "expired") && (
+            <div className="sb-form-note">
+              The approval deadline has passed. This case cannot dispatch a
+              payment. Start a new review.
             </div>
-            <button
-              className="sb-button sb-full"
-              disabled={busy}
-              onClick={() => reconcile.mutate(command("reconcile"))}
-            >
-              {reconcile.isPending
-                ? "Checking existing reference…"
-                : "Check existing payment status"}
-              <RefreshCw size={16} />
-            </button>
-          </div>
-        )}
-        {state.status === "outcome_unknown" && (
-          <details className="sb-fallback">
-            <summary>Stalled simulator? Sandbox recovery options</summary>
-            <p>
-              This is not a bank retry. Explicit recovery can finish the
-              disconnected simulator with the same execution identity after a
-              local interruption. It is unavailable for live banking.
-            </p>
-            <button
-              className="sb-button secondary sb-full"
-              disabled={busy}
-              onClick={() => recovery.mutate(command("recover_sandbox"))}
-            >
-              Recover stalled simulator · same reference
-            </button>
-          </details>
-        )}
-        {state.status === "confirmed" && (
-          <div className="sb-receipt">
-            <CheckCircle2 size={22} />
-            <strong>Sandbox receipt</strong>
-            <span>{state.execution.reference}</span>
-            <small>
-              {state.execution.confirmedAt &&
-                new Date(state.execution.confirmedAt).toLocaleString()}{" "}
-              · No real money moved
-            </small>
-          </div>
-        )}
-        {(expired || state.status === "expired") && (
-          <div className="sb-form-note">
-            The approval deadline has passed. This case cannot dispatch a
-            payment. Start a new review.
-          </div>
-        )}
+          )}
+        </div>
         <div className="sb-review-bottom">
           {!final && !["outcome_unknown"].includes(state.status) && (
             <button
@@ -496,9 +683,14 @@ export function ReviewPanel({
           <div className="sb-card-kicker">YOUR APPROVAL JOURNEY</div>
           {[
             {
-              title: "Details prepared",
-              text: "Bank-owned fields. One locked review.",
-              done: true,
+              title: "Review details",
+              text: "Check beneficiary, account, amount, fee and timing.",
+              done: state.attempts.length > 0,
+            },
+            {
+              title: "Choose credential",
+              text: "Enrolled hardware key or mobile software signer.",
+              done: state.attempts.length > 0,
             },
             {
               title: "You authorise",
@@ -506,8 +698,8 @@ export function ReviewPanel({
               done: state.approvals.length > 0,
             },
             {
-              title: "Independent checks",
-              text: "Fresh evidence, policy and dispatch status.",
+              title: "You confirm",
+              text: "Explicit confirmation, then independent dispatch checks.",
               done: state.execution.status !== "not_dispatched",
             },
             {
@@ -517,7 +709,8 @@ export function ReviewPanel({
             },
           ].map((s, i) => (
             <div
-              className={`sb-journey-step ${s.done ? "done" : ""}`}
+              className={`sb-journey-step ${s.done ? "done" : ""} ${step.number === i + 1 ? "current" : ""}`}
+              aria-current={step.number === i + 1 ? "step" : undefined}
               key={s.title}
             >
               <span>{s.done ? <Check size={13} /> : i + 1}</span>
