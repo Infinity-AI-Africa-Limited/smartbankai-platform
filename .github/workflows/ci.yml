@@ -35,9 +35,24 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
+      - name: Read the pinned ML contract revision
+        id: ml-contract
+        run: |
+          echo "revision=$(node -p 'require("./contracts/ml-orchestrator.compatibility.json").pinnedMlCommit')" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout authoritative companion ML contract
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Infinity-AI-Africa-Limited/smartbankAI-ml
+          ref: ${{ steps.ml-contract.outputs.revision }}
+          path: .ml-contract-source
+          token: ${{ secrets.ML_CONTRACT_READ_TOKEN || github.token }}
+          persist-credentials: false
+
       - name: Verify pinned ML API contract
         env:
-          ML_CONTRACT_PATH: contracts/ml-orchestrator.v1.openapi.yaml
+          ML_CONTRACT_PATH: .ml-contract-source/contracts/ml-orchestrator.v1.openapi.yaml
+          ML_CONTRACT_REVISION: ${{ steps.ml-contract.outputs.revision }}
         run: node scripts/check-ml-contract.mjs
 
   build:

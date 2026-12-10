@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { bankingRouter } from "./banking/router";
 import { TRPCError } from "@trpc/server";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
@@ -171,6 +172,7 @@ async function runAdvisoryWorkflow(
 
 // ─── App Router ───────────────────────────────────────────────────────────────
 export const appRouter = router({
+  banking: bankingRouter,
   system: systemRouter,
 
   auth: router({

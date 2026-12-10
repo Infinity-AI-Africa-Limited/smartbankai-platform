@@ -10,8 +10,6 @@ import { Settings as SettingsIcon } from "lucide-react";
 // ── Layouts (loaded eagerly — needed on every route) ──────────────────────────
 import AdminLayout from "./components/AdminLayout";
 import TenantLayout from "./components/TenantLayout";
-import WebBankingLayout from "./components/WebBankingLayout";
-import MobileAppLayout from "./components/MobileAppLayout";
 
 // ── Loading fallback ──────────────────────────────────────────────────────────
 function PageLoader() {
@@ -35,12 +33,16 @@ const Billing = lazy(() => import("./pages/Billing"));
 const Users = lazy(() => import("./pages/Users"));
 
 // ── Infinity AI Agent Panels (lazy) ──────────────────────────────────────────
-const ConversationalAgent = lazy(() => import("./pages/agents/ConversationalAgent"));
+const ConversationalAgent = lazy(
+  () => import("./pages/agents/ConversationalAgent")
+);
 const FraudDetection = lazy(() => import("./pages/agents/FraudDetection"));
 const CreditRisk = lazy(() => import("./pages/agents/CreditRisk"));
 const Compliance = lazy(() => import("./pages/agents/Compliance"));
 const Personalization = lazy(() => import("./pages/agents/Personalization"));
-const PredictiveAnalytics = lazy(() => import("./pages/agents/PredictiveAnalytics"));
+const PredictiveAnalytics = lazy(
+  () => import("./pages/agents/PredictiveAnalytics")
+);
 const DataAggregation = lazy(() => import("./pages/agents/DataAggregation"));
 const SmartDashboard = lazy(() => import("./pages/agents/SmartDashboard"));
 
@@ -48,31 +50,26 @@ const SmartDashboard = lazy(() => import("./pages/agents/SmartDashboard"));
 const TenantOverview = lazy(() => import("./pages/tenant/TenantOverview"));
 const TenantDeployment = lazy(() => import("./pages/tenant/TenantDeployment"));
 const TenantCustomers = lazy(() => import("./pages/tenant/TenantCustomers"));
-const TenantTransactions = lazy(() => import("./pages/tenant/TenantTransactions"));
+const TenantTransactions = lazy(
+  () => import("./pages/tenant/TenantTransactions")
+);
 const TenantChannels = lazy(() => import("./pages/tenant/TenantChannels"));
-const TenantDataSources = lazy(() => import("./pages/tenant/TenantDataSources"));
-const TenantAMLCompliance = lazy(() => import("./pages/tenant/TenantAMLCompliance"));
-const TenantAgentEvents = lazy(() => import("./pages/tenant/TenantAgentEvents"));
+const TenantDataSources = lazy(
+  () => import("./pages/tenant/TenantDataSources")
+);
+const TenantAMLCompliance = lazy(
+  () => import("./pages/tenant/TenantAMLCompliance")
+);
+const TenantAgentEvents = lazy(
+  () => import("./pages/tenant/TenantAgentEvents")
+);
 const TenantSettings = lazy(() => import("./pages/tenant/TenantSettings"));
-const TenantCustomerDetail = lazy(() => import("./pages/tenant/TenantCustomerDetail"));
+const TenantCustomerDetail = lazy(
+  () => import("./pages/tenant/TenantCustomerDetail")
+);
 
-// ── Web Banking Portal Pages (lazy) ──────────────────────────────────────────
-const WebLogin = lazy(() => import("./pages/web/WebLogin"));
-const WebDashboard = lazy(() => import("./pages/web/WebDashboard"));
-const WebTransactions = lazy(() => import("./pages/web/WebTransactions"));
-const WebTransfer = lazy(() => import("./pages/web/WebTransfer"));
-const WebPayments = lazy(() => import("./pages/web/WebPayments"));
-const WebCards = lazy(() => import("./pages/web/WebCards"));
-const WebLoans = lazy(() => import("./pages/web/WebLoans"));
-const WebAssistant = lazy(() => import("./pages/web/WebAssistant"));
-
-// ── Mobile Banking Super-App Pages (lazy) ────────────────────────────────────
-const MobileHome = lazy(() => import("./pages/mobile/MobileHome"));
-const MobileTransfer = lazy(() => import("./pages/mobile/MobileTransfer"));
-const MobileCards = lazy(() => import("./pages/mobile/MobileCards"));
-const MobileLoans = lazy(() => import("./pages/mobile/MobileLoans"));
-const MobileAssistant = lazy(() => import("./pages/mobile/MobileAssistant"));
-const MobileTransactions = lazy(() => import("./pages/mobile/MobileTransactions"));
+const CustomerBanking = lazy(() => import("./pages/CustomerBanking"));
+const ApprovalCases = lazy(() => import("./pages/tenant/ApprovalCases"));
 
 // ── Shared Placeholder Pages ──────────────────────────────────────────────────
 function AuditPage() {
@@ -80,7 +77,9 @@ function AuditPage() {
     <div className="space-y-4 animate-fade-up">
       <div>
         <h1 className="text-2xl font-bold text-white">Audit Logs</h1>
-        <p className="text-sm text-slate-400 mt-0.5">Platform-wide audit trail for all user actions</p>
+        <p className="text-sm text-slate-400 mt-0.5">
+          Platform-wide audit trail for all user actions
+        </p>
       </div>
       <Suspense fallback={<PageLoader />}>
         <Compliance />
@@ -94,17 +93,37 @@ function SettingsPage() {
     <div className="space-y-6 animate-fade-up">
       <div>
         <h1 className="text-2xl font-bold text-white">Platform Settings</h1>
-        <p className="text-sm text-slate-400 mt-0.5">Configure SmartBank AI platform preferences</p>
+        <p className="text-sm text-slate-400 mt-0.5">
+          Configure SmartBank AI platform preferences
+        </p>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {[
-          { title: "API Configuration", desc: "Manage API keys, webhooks, and integration endpoints" },
-          { title: "Notification Settings", desc: "Configure alert thresholds and notification channels" },
-          { title: "Security & Compliance", desc: "MFA, IP allowlisting, and session management" },
-          { title: "Data Retention", desc: "Configure data retention policies and archiving rules" },
-          { title: "White-labeling", desc: "Customize branding for tenant-facing interfaces" },
-          { title: "Backup & Recovery", desc: "Database backup schedules and disaster recovery" },
-        ].map((s) => (
+          {
+            title: "API Configuration",
+            desc: "Manage API keys, webhooks, and integration endpoints",
+          },
+          {
+            title: "Notification Settings",
+            desc: "Configure alert thresholds and notification channels",
+          },
+          {
+            title: "Security & Compliance",
+            desc: "MFA, IP allowlisting, and session management",
+          },
+          {
+            title: "Data Retention",
+            desc: "Configure data retention policies and archiving rules",
+          },
+          {
+            title: "White-labeling",
+            desc: "Customize branding for tenant-facing interfaces",
+          },
+          {
+            title: "Backup & Recovery",
+            desc: "Database backup schedules and disaster recovery",
+          },
+        ].map(s => (
           <div
             key={s.title}
             className="rounded-xl border border-[#1E2A3A] p-5 hover:border-blue-500/30 transition-colors cursor-pointer"
@@ -124,17 +143,6 @@ function SettingsPage() {
   );
 }
 
-// ── Mobile App Shell (wraps mobile pages in a phone-frame on desktop) ─────────
-function MobileShell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="min-h-screen flex items-center justify-center" style={{ background: "#0A0A1A" }}>
-      <div className="w-full max-w-[430px] min-h-screen relative">
-        {children}
-      </div>
-    </div>
-  );
-}
-
 // ── Router ────────────────────────────────────────────────────────────────────
 function Router() {
   return (
@@ -145,55 +153,91 @@ function Router() {
 
         {/* ── Infinity AI Super-Admin Portal (/dashboard, /tenants, /agents, etc.) */}
         <Route path="/dashboard">
-          <AdminLayout><Dashboard /></AdminLayout>
+          <AdminLayout>
+            <Dashboard />
+          </AdminLayout>
         </Route>
         <Route path="/tenants">
-          <AdminLayout><Tenants /></AdminLayout>
+          <AdminLayout>
+            <Tenants />
+          </AdminLayout>
         </Route>
         <Route path="/tenants/:id">
-          {() => <AdminLayout><TenantDetail /></AdminLayout>}
+          {() => (
+            <AdminLayout>
+              <TenantDetail />
+            </AdminLayout>
+          )}
         </Route>
         <Route path="/agents">
-          <AdminLayout><AgentControlCenter /></AdminLayout>
+          <AdminLayout>
+            <AgentControlCenter />
+          </AdminLayout>
         </Route>
         <Route path="/agents/conversational">
-          <AdminLayout><ConversationalAgent /></AdminLayout>
+          <AdminLayout>
+            <ConversationalAgent />
+          </AdminLayout>
         </Route>
         <Route path="/agents/fraud">
-          <AdminLayout><FraudDetection /></AdminLayout>
+          <AdminLayout>
+            <FraudDetection />
+          </AdminLayout>
         </Route>
         <Route path="/agents/credit">
-          <AdminLayout><CreditRisk /></AdminLayout>
+          <AdminLayout>
+            <CreditRisk />
+          </AdminLayout>
         </Route>
         <Route path="/agents/personalization">
-          <AdminLayout><Personalization /></AdminLayout>
+          <AdminLayout>
+            <Personalization />
+          </AdminLayout>
         </Route>
         <Route path="/agents/predictive">
-          <AdminLayout><PredictiveAnalytics /></AdminLayout>
+          <AdminLayout>
+            <PredictiveAnalytics />
+          </AdminLayout>
         </Route>
         <Route path="/agents/compliance">
-          <AdminLayout><Compliance /></AdminLayout>
+          <AdminLayout>
+            <Compliance />
+          </AdminLayout>
         </Route>
         <Route path="/agents/data">
-          <AdminLayout><DataAggregation /></AdminLayout>
+          <AdminLayout>
+            <DataAggregation />
+          </AdminLayout>
         </Route>
         <Route path="/agents/smartdashboard">
-          <AdminLayout><SmartDashboard /></AdminLayout>
+          <AdminLayout>
+            <SmartDashboard />
+          </AdminLayout>
         </Route>
         <Route path="/monitoring">
-          <AdminLayout><Monitoring /></AdminLayout>
+          <AdminLayout>
+            <Monitoring />
+          </AdminLayout>
         </Route>
         <Route path="/users">
-          <AdminLayout><Users /></AdminLayout>
+          <AdminLayout>
+            <Users />
+          </AdminLayout>
         </Route>
         <Route path="/billing">
-          <AdminLayout><Billing /></AdminLayout>
+          <AdminLayout>
+            <Billing />
+          </AdminLayout>
         </Route>
         <Route path="/audit">
-          <AdminLayout><AuditPage /></AdminLayout>
+          <AdminLayout>
+            <AuditPage />
+          </AdminLayout>
         </Route>
         <Route path="/settings">
-          <AdminLayout><SettingsPage /></AdminLayout>
+          <AdminLayout>
+            <SettingsPage />
+          </AdminLayout>
         </Route>
 
         {/* ── Tenant Portal (/tenant/*) — SmartBank AI client-side platform */}
@@ -201,110 +245,125 @@ function Router() {
           <Redirect to="/tenant/overview" />
         </Route>
         <Route path="/tenant/overview">
-          <TenantLayout><TenantOverview /></TenantLayout>
+          <TenantLayout>
+            <TenantOverview />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/deployment">
-          <TenantLayout><TenantDeployment /></TenantLayout>
+          <TenantLayout>
+            <TenantDeployment />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/customers">
-          <TenantLayout><TenantCustomers /></TenantLayout>
+          <TenantLayout>
+            <TenantCustomers />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/transactions">
-          <TenantLayout><TenantTransactions /></TenantLayout>
+          <TenantLayout>
+            <TenantTransactions />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/channels">
-          <TenantLayout><TenantChannels /></TenantLayout>
+          <TenantLayout>
+            <TenantChannels />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/data-sources">
-          <TenantLayout><TenantDataSources /></TenantLayout>
+          <TenantLayout>
+            <TenantDataSources />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/aml-compliance">
-          <TenantLayout><TenantAMLCompliance /></TenantLayout>
+          <TenantLayout>
+            <TenantAMLCompliance />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agent-events">
-          <TenantLayout><TenantAgentEvents /></TenantLayout>
+          <TenantLayout>
+            <TenantAgentEvents />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/customers/:id">
-          {() => <TenantLayout><TenantCustomerDetail /></TenantLayout>}
+          {() => (
+            <TenantLayout>
+              <TenantCustomerDetail />
+            </TenantLayout>
+          )}
         </Route>
         <Route path="/tenant/settings">
-          <TenantLayout><TenantSettings /></TenantLayout>
+          <TenantLayout>
+            <TenantSettings />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agents/conversational">
-          <TenantLayout><ConversationalAgent /></TenantLayout>
+          <TenantLayout>
+            <ConversationalAgent />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agents/fraud">
-          <TenantLayout><FraudDetection /></TenantLayout>
+          <TenantLayout>
+            <FraudDetection />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agents/credit">
-          <TenantLayout><CreditRisk /></TenantLayout>
+          <TenantLayout>
+            <CreditRisk />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agents/personalization">
-          <TenantLayout><Personalization /></TenantLayout>
+          <TenantLayout>
+            <Personalization />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agents/predictive">
-          <TenantLayout><PredictiveAnalytics /></TenantLayout>
+          <TenantLayout>
+            <PredictiveAnalytics />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agents/compliance">
-          <TenantLayout><Compliance /></TenantLayout>
+          <TenantLayout>
+            <Compliance />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agents/data">
-          <TenantLayout><DataAggregation /></TenantLayout>
+          <TenantLayout>
+            <DataAggregation />
+          </TenantLayout>
         </Route>
         <Route path="/tenant/agents/smartdashboard">
-          <TenantLayout><SmartDashboard /></TenantLayout>
+          <TenantLayout>
+            <SmartDashboard />
+          </TenantLayout>
         </Route>
 
-        {/* ── Web Banking Portal (/banking/*) ────────────────────────────────── */}
         <Route path="/banking">
-          <Redirect to="/banking/login" />
+          <Redirect to="/banking/dashboard" />
         </Route>
-        <Route path="/banking/login">
-          <WebLogin />
+        <Route path="/banking/review/:id">
+          <CustomerBanking />
         </Route>
-        <Route path="/banking/dashboard">
-          <WebBankingLayout><WebDashboard /></WebBankingLayout>
+        <Route path="/banking/:page">
+          <CustomerBanking />
         </Route>
-        <Route path="/banking/transactions">
-          <WebBankingLayout><WebTransactions /></WebBankingLayout>
-        </Route>
-        <Route path="/banking/transfer">
-          <WebBankingLayout><WebTransfer /></WebBankingLayout>
-        </Route>
-        <Route path="/banking/payments">
-          <WebBankingLayout><WebPayments /></WebBankingLayout>
-        </Route>
-        <Route path="/banking/cards">
-          <WebBankingLayout><WebCards /></WebBankingLayout>
-        </Route>
-        <Route path="/banking/loans">
-          <WebBankingLayout><WebLoans /></WebBankingLayout>
-        </Route>
-        <Route path="/banking/assistant">
-          <WebBankingLayout><WebAssistant /></WebBankingLayout>
-        </Route>
-
-        {/* ── Mobile Banking Super-App (/app/*) ──────────────────────────────── */}
         <Route path="/app">
           <Redirect to="/app/home" />
         </Route>
-        <Route path="/app/home">
-          <MobileShell><MobileHome /></MobileShell>
+        <Route path="/app/review/:id">
+          <CustomerBanking />
         </Route>
-        <Route path="/app/transfer">
-          <MobileShell><MobileTransfer /></MobileShell>
+        <Route path="/app/:page">
+          <CustomerBanking />
         </Route>
-        <Route path="/app/cards">
-          <MobileShell><MobileCards /></MobileShell>
+        <Route path="/tenant/approval-cases">
+          <TenantLayout>
+            <ApprovalCases />
+          </TenantLayout>
         </Route>
-        <Route path="/app/loans">
-          <MobileShell><MobileLoans /></MobileShell>
-        </Route>
-        <Route path="/app/assistant">
-          <MobileShell><MobileAssistant /></MobileShell>
-        </Route>
-        <Route path="/app/transactions">
-          <MobileShell><MobileTransactions /></MobileShell>
+        <Route path="/approval-cases">
+          <AdminLayout>
+            <ApprovalCases />
+          </AdminLayout>
         </Route>
 
         <Route path="/404" component={NotFound} />

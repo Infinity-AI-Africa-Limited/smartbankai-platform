@@ -1,0 +1,491 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  ArrowUp,
+  Check,
+  ChevronRight,
+  Mic,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { trpc } from "@/lib/trpc";
+import {
+  formatMoney,
+  type InsightCard,
+  type IntentResult,
+} from "@shared/banking";
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "../../../../server/routers";
+
+export type Bootstrap = inferRouterOutputs<AppRouter>["banking"]["bootstrap"];
+export function ErrorNotice({
+  message,
+  retry,
+}: {
+  message: string;
+  retry?: () => void;
+}) {
+  return (
+    <div className="sb-error" role="alert">
+      <p>{message}</p>
+      {retry && (
+        <button onClick={retry}>
+          Refresh status <ArrowRight size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+export function Insight({ card }: { card: InsightCard }) {
+  return (
+    <article className="sb-insight sb-panel">
+      <div className="sb-card-kicker">
+        <Sparkles size={14} /> EXPLANATION · NO ACTION TAKEN
+      </div>
+      <h2>{card.title}</h2>
+      <p>{card.summary}</p>
+      <dl className="sb-evidence-list">
+        {card.evidence.map(e => (
+          <div key={e.label}>
+            <dt>{e.label}</dt>
+            <dd>{e.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="sb-next">
+        <ShieldCheck size={17} />
+        <p>{card.nextAction}</p>
+      </div>
+      <small>
+        {card.source}
+        <br />
+        {card.limitations}
+      </small>
+    </article>
+  );
+}
+
+type Speech = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult:
+    | ((event: {
+        results: ArrayLike<
+          ArrayLike<{ transcript: string }> & { isFinal: boolean }
+        >;
+      }) => void)
+    | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+};
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => Speech;
+  webkitSpeechRecognition?: new () => Speech;
+};
+function VoiceDraft({
+  draft,
+  setDraft,
+}: {
+  draft: string;
+  setDraft: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [error, setError] = useState("");
+  const recognition = useRef<Speech | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const before = useRef("");
+  const constructor =
+    (window as SpeechWindow).SpeechRecognition ??
+    (window as SpeechWindow).webkitSpeechRecognition;
+  const stop = () => {
+    recognition.current?.stop();
+    if (timer.current) clearTimeout(timer.current);
+    setRecording(false);
+  };
+  useEffect(
+    () => () => {
+      recognition.current?.abort();
+      if (timer.current) clearTimeout(timer.current);
+    },
+    []
+  );
+  const start = () => {
+    if (!constructor || recording) return;
+    before.current = draft;
+    setError("");
+    const speech = new constructor();
+    recognition.current = speech;
+    speech.lang = "en-NG";
+    speech.continuous = false;
+    speech.interimResults = true;
+    speech.onresult = event => {
+      let text = "";
+      for (let i = 0; i < event.results.length; i++)
+        text += event.results[i][0].transcript;
+      setDraft(text);
+    };
+    speech.onerror = event => {
+      setRecording(false);
+      setError(
+        event.error === "not-allowed"
+          ? "Microphone permission was not granted. You can type instead."
+          : "Speech could not be captured. Please try typing."
+      );
+    };
+    speech.onend = () => setRecording(false);
+    try {
+      speech.start();
+      setRecording(true);
+      timer.current = setTimeout(stop, 15_000);
+    } catch {
+      setError("Voice capture is unavailable. Please type your request.");
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="sb-icon-button sb-mic"
+        aria-label="Voice input options"
+        onClick={() => setOpen(true)}
+      >
+        <Mic size={19} />
+      </button>
+      <Dialog
+        open={open}
+        onOpenChange={value => {
+          if (!value) {
+            recognition.current?.abort();
+            stop();
+          }
+          setOpen(value);
+        }}
+      >
+        <DialogContent className="sb-voice-dialog">
+          <DialogTitle>Speak, then check your words</DialogTitle>
+          <DialogDescription>
+            {constructor
+              ? "Your browser's speech provider may process your audio. Do not say a PIN, OTP or account number. Voice is optional; no recording starts until you hold the button."
+              : "Voice capture is not supported in this browser. Typed requests have exactly the same capabilities."}
+          </DialogDescription>
+          {constructor && (
+            <>
+              <button
+                type="button"
+                className={`sb-button ${recording ? "sb-recording" : ""}`}
+                onPointerDown={e => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  start();
+                }}
+                onPointerUp={stop}
+                onPointerCancel={stop}
+                onKeyDown={e => {
+                  if ([" ", "Enter"].includes(e.key) && !e.repeat) {
+                    e.preventDefault();
+                    start();
+                  }
+                }}
+                onKeyUp={e => {
+                  if ([" ", "Enter"].includes(e.key)) {
+                    e.preventDefault();
+                    stop();
+                  }
+                }}
+              >
+                {recording ? "Listening — release to stop" : "Hold to speak"}
+                <Mic size={18} />
+              </button>
+              <p className="sb-voice-transcript" aria-live="polite">
+                {draft || "Your editable transcript will appear here."}
+              </p>
+              <small>
+                Recording stops after 15 seconds. Nothing is submitted
+                automatically.
+              </small>
+              {error && <ErrorNotice message={error} />}
+              <div className="sb-actions">
+                <button
+                  className="sb-button secondary"
+                  onClick={() => {
+                    stop();
+                    setDraft(before.current);
+                    setOpen(false);
+                  }}
+                >
+                  Discard
+                </button>
+                <button
+                  className="sb-button"
+                  onClick={() => {
+                    stop();
+                    setOpen(false);
+                  }}
+                >
+                  Use text draft <Check size={16} />
+                </button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+export function AskComposer({
+  onResult,
+  initial = "",
+  disabled = false,
+}: {
+  onResult: (result: IntentResult, original: string) => void;
+  initial?: string;
+  disabled?: boolean;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const intent = trpc.banking.intent.useMutation();
+  const submit = (text: string) => {
+    if (!text.trim() || disabled) return;
+    intent.mutate(
+      { message: text.trim() },
+      {
+        onSuccess: result => {
+          onResult(result, text);
+          setDraft("");
+        },
+      }
+    );
+  };
+  return (
+    <div className="sb-composer-block">
+      <form
+        className="sb-composer"
+        onSubmit={e => {
+          e.preventDefault();
+          submit(draft);
+        }}
+      >
+        <Sparkles size={22} className="sb-mint" />
+        <textarea
+          aria-label="Ask SmartBank"
+          placeholder="What would you like to do with your money?"
+          value={draft}
+          maxLength={500}
+          rows={2}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              submit(draft);
+            }
+          }}
+          disabled={disabled || intent.isPending}
+        />
+        <VoiceDraft draft={draft} setDraft={setDraft} />
+        <button
+          className="sb-submit"
+          aria-label="Ask SmartBank"
+          disabled={disabled || intent.isPending || !draft.trim()}
+        >
+          {intent.isPending ? (
+            <span className="sb-spinner" />
+          ) : (
+            <ArrowUp size={21} />
+          )}
+        </button>
+      </form>
+      <div className="sb-composer-caption">
+        <ShieldCheck size={12} /> A conversation can prepare a task. It cannot
+        approve or send money.
+      </div>
+      {intent.error && <ErrorNotice message={intent.error.message} />}
+      <div className="sb-suggestions">
+        {[
+          "Send ₦25,000 to Ada",
+          "Explain my spending",
+          "Bills due this week",
+        ].map(text => (
+          <button
+            key={text}
+            disabled={disabled || intent.isPending}
+            onClick={() => {
+              setDraft(text);
+              submit(text);
+            }}
+          >
+            {text}
+            <ChevronRight size={13} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+export function TransferForm({
+  data,
+  result,
+  onPrepared,
+}: {
+  data: Bootstrap;
+  result?: IntentResult["transfer"];
+  onPrepared: (id: string) => void;
+}) {
+  const [amount, setAmount] = useState(result?.amount ?? "");
+  const [beneficiary, setBeneficiary] = useState(
+    result?.candidates.length === 1 ? result.candidates[0].id : ""
+  );
+  const [source, setSource] = useState(data.accounts[0]?.id ?? "");
+  const [narration, setNarration] = useState(result?.narration ?? "");
+  const [timingConfirmed, setTimingConfirmed] = useState(
+    !result?.unsupportedTiming
+  );
+  const keys = useRef(new Map<string, string>());
+  const prepare = trpc.banking.prepare.useMutation({
+    onSuccess: state => onPrepared(state.id),
+  });
+  const [validation, setValidation] = useState("");
+  const candidates = result?.candidates.length
+    ? result.candidates
+    : data.beneficiaries;
+  return (
+    <form
+      className="sb-panel sb-transfer-form"
+      onSubmit={e => {
+        e.preventDefault();
+        if (
+          !beneficiary ||
+          !/^\d+(\.\d{1,2})?$/.test(amount) ||
+          Number(amount) <= 0 ||
+          !timingConfirmed
+        ) {
+          setValidation(
+            "Choose a beneficiary, enter a valid amount, and confirm immediate timing."
+          );
+          return;
+        }
+        setValidation("");
+        const details = {
+          sourceAccountId: source,
+          beneficiaryId: beneficiary,
+          amount,
+          narration,
+        };
+        const fingerprint = JSON.stringify(details);
+        if (!keys.current.has(fingerprint))
+          keys.current.set(fingerprint, crypto.randomUUID());
+        prepare.mutate({
+          ...details,
+          idempotencyKey: keys.current.get(fingerprint)!,
+        });
+      }}
+    >
+      <div className="sb-card-kicker">01 / PREPARE</div>
+      <h2>{result ? "Let's get the details right" : "Prepare a transfer"}</h2>
+      <p>
+        Choose who, how much and from where. You will review everything before
+        authorisation.
+      </p>
+      <fieldset>
+        <legend>Send to</legend>
+        <div className="sb-beneficiaries">
+          {candidates.map(b => (
+            <label
+              key={b.id}
+              className={beneficiary === b.id ? "selected" : ""}
+            >
+              <input
+                type="radio"
+                name="beneficiary"
+                value={b.id}
+                checked={beneficiary === b.id}
+                onChange={() => setBeneficiary(b.id)}
+              />
+              <span className="sb-beneficiary-avatar">{b.initials}</span>
+              <span>
+                <strong>{b.name}</strong>
+                <small>
+                  {b.bank} · {b.maskedAccount}
+                </small>
+              </span>
+              {beneficiary === b.id && <Check size={17} />}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="sb-field">
+        Amount in Naira
+        <div className="sb-amount-field">
+          <span>₦</span>
+          <input
+            aria-label="Amount in Naira"
+            placeholder="0.00"
+            inputMode="decimal"
+            value={amount}
+            onChange={e => setAmount(e.target.value)}
+            required
+            maxLength={13}
+          />
+          <span>NGN</span>
+        </div>
+      </label>
+      <label className="sb-field">
+        From account
+        <select value={source} onChange={e => setSource(e.target.value)}>
+          {data.accounts.map(a => (
+            <option key={a.id} value={a.id}>
+              {a.name} {a.maskedAccount} · {formatMoney(a.balanceMinor)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="sb-field">
+        What's it for? <span className="sb-muted">(optional)</span>
+        <input
+          value={narration}
+          maxLength={120}
+          onChange={e => setNarration(e.target.value)}
+          placeholder="e.g. Rent"
+        />
+      </label>
+      {result?.unsupportedTiming && (
+        <label className="sb-checkbox">
+          <input
+            type="checkbox"
+            checked={timingConfirmed}
+            onChange={e => setTimingConfirmed(e.target.checked)}
+          />
+          I understand scheduling is unavailable. Prepare an immediate transfer
+          instead.
+        </label>
+      )}
+      <div className="sb-form-note">
+        <ShieldCheck size={16} />
+        <span>
+          Immediate transfer · sandbox fee ₦52.50
+          <br />
+          Limit ₦500,000 per transfer. No real money moves.
+        </span>
+      </div>
+      {(validation || prepare.error) && (
+        <ErrorNotice message={validation || prepare.error!.message} />
+      )}
+      <button
+        className="sb-button sb-full"
+        disabled={prepare.isPending || data.mode !== "sandbox"}
+      >
+        {prepare.isPending ? "Saving your review…" : "Create transfer review"}
+        <ArrowRight size={17} />
+      </button>
+    </form>
+  );
+}

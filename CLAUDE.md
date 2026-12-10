@@ -147,3 +147,17 @@ python3 -m compileall -q agents orchestrator shared
 - Do not reintroduce dynamic or untrusted conversational retrieval until an access-controlled, bank-approved knowledge ingest and retrieval security review is complete.
 - Keep bank production deployment private; do not deploy synthetic data, generated development model files, or local Compose secrets to a production image.
 - Every production change is a new feature branch and PR. Claude Code reviews/hardens and the designated approvers merge.
+
+## Conversation-first customer banking implementation
+
+Read `docs/architecture/conversation-first-banking.md` before reviewing `manus/conversation-first-banking`. It implements one shared React customer experience for `/banking/*` and `/app/*`, a durable SQL/tRPC approval backend, and read-only tenant approval-case/evidence inspection. The old customer page modules now alias that experience; they must not reintroduce client-timer OTP success or autonomous customer-impacting actions.
+
+This is a disconnected-bank development implementation. Production always disables the simulator. Hardware/mobile signing profiles and simulator receipts are explicitly labelled demonstrations, not real bank signatures, bank receipts or HSM authorisation. Personal-payment policy requires one person; corporate second-person mandate/assignment workflows remain bank integration work. Live ML advice, bank identity/accounts, credential verification, execution, HSM/OAuth/mTLS deployment and externally witnessed audit export are not connected.
+
+Review the independent-review fixes in `server/banking/integrity.ts`, `workflow.ts` and `store.ts`: projections are bound to canonical proposal/attempt/approval events; expiry becomes a new-review state; reconciliation replay cannot repeat an unbudgeted lookup; operations read state/evidence under a shared case lock; simulator-only recovery uses the same execution identity and never enables a live-bank resend. State, idempotency, scope budgets and audit/outbox evidence commit atomically. Never substitute process memory when SQL is unavailable.
+
+The additive migration is `drizzle/0003_conversation_banking.sql` (already applied to the Manus preview). It deliberately excludes unrelated pre-existing schema-snapshot drift. Keep evidence and unresolved execution identities on application rollback.
+
+The branch includes the earlier unmerged `bca1f5b` baseline (18 commits beyond organisation main); isolate the new feature diff against that commit during review. The manifest now pins the actual organisation ML contract commit `1d025e6ba4585b832e919dc24ba3cb7ffe295a5c`; prior `77c3adc` lacks the contract file. CI checks the independent repository rather than comparing a contract with itself. A private companion checkout needs the least-privilege `ML_CONTRACT_READ_TOKEN` repository secret. This task does not change the ML repository/runtime or merge either main branch.
+
+Validation: 101 passing Vitest tests, TypeScript, production build and byte-for-byte independent ML-contract comparison. The localhost-only `scripts/smoke-banking.py` drives the real SQL-backed customer review, software-token fallback, lost response, reload, reconciliation, read-only evidence and mobile layout. A private short-lived developer session is required; never commit its cookie. Bank UAT and the remaining production-hardening gates are documented in the architecture note.

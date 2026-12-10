@@ -1,7 +1,7 @@
 {
   "contractVersion": "2026-08-01",
   "mlRepository": "Infinity-AI-Africa-Limited/smartbankAI-ml",
-  "pinnedMlCommit": "77c3adc",
+  "pinnedMlCommit": "1d025e6ba4585b832e919dc24ba3cb7ffe295a5c",
   "requiredEndpoint": "/v1/route",
   "requiredHealthEndpoint": "/health",
   "releasePolicy": {

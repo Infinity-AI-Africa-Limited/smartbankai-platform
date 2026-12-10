@@ -11,6 +11,7 @@ import {
   bigint,
   float,
   index,
+  uniqueIndex,
 } from "drizzle-orm/mysql-core";
 
 // ─── Users ────────────────────────────────────────────────────────────────────
@@ -350,3 +351,67 @@ export const dataSources = mysqlTable("data_sources", {
 });
 
 export type DataSource = typeof dataSources.$inferSelect;
+
+// Bank workflow state is distinct from chat, challenge lifetime and execution state.
+export const bankingScopeLocks = mysqlTable("banking_scope_locks", {
+  scopeKey: varchar("scopeKey", { length: 100 }).primaryKey(),
+  failedProofs: int("failedProofs").default(0).notNull(),
+  windowStartedAt: bigint("windowStartedAt", { mode: "number" })
+    .default(0)
+    .notNull(),
+  actionCount: int("actionCount").default(0).notNull(),
+});
+
+export const bankingCases = mysqlTable(
+  "banking_cases",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    tenantId: int("tenantId").notNull(),
+    userId: int("userId").notNull(),
+    state: json("state")
+      .$type<import("../shared/banking").ApprovalCase>()
+      .notNull(),
+    version: int("version").notNull(),
+    updatedAt: bigint("updatedAt", { mode: "number" }).notNull(),
+  },
+  t => [index("banking_cases_scope_idx").on(t.tenantId, t.userId, t.updatedAt)]
+);
+
+export const bankingCommands = mysqlTable("banking_commands", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  scopeKey: varchar("scopeKey", { length: 100 }).notNull(),
+  fingerprint: varchar("fingerprint", { length: 43 }).notNull(),
+  caseId: varchar("caseId", { length: 36 }),
+  result: json("result")
+    .$type<{ caseId?: string; error?: { code: string; message: string } }>()
+    .notNull(),
+  createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+});
+
+export const bankingEvidenceOutbox = mysqlTable(
+  "banking_evidence_outbox",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    caseId: varchar("caseId", { length: 36 }).notNull(),
+    tenantId: int("tenantId").notNull(),
+    sequence: int("sequence").notNull(),
+    canonicalEvent: text("canonicalEvent").notNull(),
+    eventHash: varchar("eventHash", { length: 43 }).notNull(),
+    createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+    exportedAt: bigint("exportedAt", { mode: "number" }),
+  },
+  t => [
+    uniqueIndex("banking_evidence_case_seq_idx").on(t.caseId, t.sequence),
+    index("banking_evidence_pending_idx").on(t.exportedAt, t.createdAt),
+  ]
+);
+
+// Simulator receipts are not bank ledger entries. No production adapter uses this table.
+export const bankingSandboxReceipts = mysqlTable("banking_sandbox_receipts", {
+  executionId: varchar("executionId", { length: 36 }).primaryKey(),
+  tenantId: int("tenantId").notNull(),
+  userId: int("userId").notNull(),
+  envelopeDigest: varchar("envelopeDigest", { length: 43 }).notNull(),
+  reference: varchar("reference", { length: 80 }).notNull(),
+  confirmedAt: bigint("confirmedAt", { mode: "number" }).notNull(),
+});
