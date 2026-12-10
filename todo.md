@@ -326,3 +326,14 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Pass 766 tests, TypeScript, frozen install, audit, build, independent contract and all five actual browser suites
 - [x] Mirror organisation PR #20 / personal PR #10, update Claude handoff and save the final managed checkpoint
 - [x] Remove private browser sessions and gate final delivery on required CI for both exact mirrored checkpoint heads
+
+## Customer export discovery, donut tooltips and display theme — December 2026
+- [x] Add discoverable CSV/PDF chooser reusing existing allowlisted snapshot handlers
+- [x] Include all matching dashboard rows, not only the three-row recent preview
+- [x] Add exact donut hover/keyboard/touch details with Escape, persistence and snapshot reset
+- [x] Add scoped customer light/dark toggle, valid preference persistence and blocked-storage fallback
+- [x] Fix independent light-palette contrast findings across Activity, chart and signing labels
+- [x] Pass final frozen install, TypeScript, 862 tests, audit, independent contract, build and all six SQL/browser suites
+- [x] Complete independent integrated review, fix reported contrast exceptions and record measured checks
+- [ ] Mirror new stacked review PRs, update Claude context and save the final managed checkpoint
+- [ ] Remove private test sessions and verify required CI on both exact mirrored checkpoint heads

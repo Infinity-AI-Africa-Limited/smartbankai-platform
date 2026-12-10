@@ -16,6 +16,8 @@ import { getQueryKey } from "@trpc/react-query";
 import { trpc } from "@/lib/trpc";
 import { useBrowserOnline } from "@/hooks/useBrowserOnline";
 import { ErrorNotice } from "./TaskCards";
+import { useCustomerTheme } from "@/hooks/useCustomerTheme";
+import { CustomerThemeToggle } from "./CustomerThemeToggle";
 
 export function BankMark() {
   return (
@@ -38,6 +40,7 @@ export function BankShell({
   const prefix = mobile ? "/app" : "/banking";
   const { user, loading, error, refresh, logout } = useAuth();
   const online = useBrowserOnline();
+  const { theme, toggleTheme } = useCustomerTheme();
   const queryClient = useQueryClient();
   const [workspaceClosed, setWorkspaceClosed] = useState(false);
   const signOut = async () => {
@@ -47,7 +50,12 @@ export function BankShell({
     try {
       await logout();
       // Never reopen banking content if the session-clearing read still finds a user.
-      if (queryClient.getQueryData(getQueryKey(trpc.auth.me, undefined, "query")) === null) setWorkspaceClosed(false);
+      if (
+        queryClient.getQueryData(
+          getQueryKey(trpc.auth.me, undefined, "query")
+        ) === null
+      )
+        setWorkspaceClosed(false);
     } catch {
       // Keep customer content closed; completion requires an explicit retry.
     } finally {
@@ -66,7 +74,10 @@ export function BankShell({
     { href: `${prefix}/help`, label: "Help", icon: CircleHelp },
   ];
   return (
-    <div className={`sb ${mobile ? "sb-mobile-channel" : ""}`}>
+    <div
+      className={`sb ${mobile ? "sb-mobile-channel" : ""}`}
+      data-theme={theme}
+    >
       <a className="sb-skip" href="#banking-main">
         Skip to content
       </a>
@@ -95,6 +106,7 @@ export function BankShell({
             </nav>
           )}
           <div className="sb-user">
+            <CustomerThemeToggle theme={theme} onToggle={toggleTheme} />
             <span className="sb-session">
               <ShieldCheck size={14} /> You stay in control
             </span>
