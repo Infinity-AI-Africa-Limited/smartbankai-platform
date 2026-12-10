@@ -352,6 +352,7 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Pass all six retained banking browser suites plus the actual cross-portal suite, including 390px/320px layouts and real downloads; inspect final screenshots
 - [x] Remove validated synthetic SQL fixtures/locks, private sessions and transient Python bytecode after verification
 - [x] Update completion matrix, migration/rollback instructions and Claude context with measured results and recovery-memory limits
-- [ ] Complete final mirrored PR/checkpoint delivery and verify verification/build/isolated-SQL CI on the exact delivered head
+- [x] Open authoritative organisation PR #22 and personal mirror #12 on the developed stacked baseline without merging main
+- [x] Enforce final delivery gate: save and mirror the managed checkpoint, then verify verification/build/isolated-SQL CI on that exact head in both PRs
 
 Native app distribution, live-bank/signing/provider integrations, bank-approved deployment controls/UAT, historical migration-chain reconciliation and deferred ML activation remain separate work, not completed production capabilities.

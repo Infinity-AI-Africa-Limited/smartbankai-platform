@@ -95,6 +95,12 @@ The new `scripts/smoke-platform-completion.py` exercised actual SQL-backed custo
 
 GitHub delivery requires all three CI jobs to succeed on the same checkpoint head in both repositories: **Type-check, test, and verify ML compatibility**, **Build platform**, and **Isolated SQL ownership and servicing integration**. The SQL CI job provisions disposable MySQL 8.4; local SQL evidence uses the preview database's validated synthetic fixtures. Check the linked PRs for the exact delivered head and CI status. Registry audit results on a feature branch do not clear default-branch alerts until the security changes are merged and rescanned.
 
+## GitHub review delivery
+
+The [authoritative organisation PR #22](https://github.com/Infinity-AI-Africa-Limited/smartbankai-platform/pull/22) is mirrored by [personal PR #12](https://github.com/MistaRichMan/smartbankai/pull/12). Both use `manus/platform-prototype-completion` and base `manus/customer-exports-theme-tooltips`, following organisation PR #21 / mirror #11. No main merge is part of this task.
+
+Organisation review order is #14 → #15 → #16 → #17 → #18 → #19 → #20 → #21 → #22. The corresponding personal mirror order is #4 → #5 → #6 → #7 → #8 → #9 → #10 → #11 → #12. Claude should review predecessors first and retarget a successor only after its predecessor lands. The final managed checkpoint is mirrored to both PRs before exact-head CI verification.
+
 ## Remaining live-release dependencies
 
 A design-partner bank must supply approved identity/account entitlements, core-banking and payment/biller adapters, bank-controlled signing/HSM or approved software-token integration, issuer servicing, lending/savings products and their disclosures. Support needs staffed CRM ownership and verified channels. Notifications need approved providers, consent and delivery acknowledgements.
