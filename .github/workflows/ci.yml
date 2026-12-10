@@ -2,7 +2,7 @@ name: SmartBank AI Platform CI
 
 on:
   pull_request:
-    branches: [main, manus/conversation-first-banking, manus/platform-dependency-security]
+    branches: [main, "manus/**"]
   push:
     branches: [main, staging]
 

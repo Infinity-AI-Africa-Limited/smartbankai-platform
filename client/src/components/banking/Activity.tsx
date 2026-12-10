@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import {
   ArrowDownLeft,
@@ -10,6 +10,8 @@ import {
   X,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { sampleActivityCsv, approvalCasesCsv } from "@shared/activity-summary";
+import { SpendingSummary } from "./SpendingSummary";
 import { formatMoney, statusLabels } from "@shared/banking";
 import {
   parseActivityFilter,
@@ -37,6 +39,18 @@ export function Activity({
     summary: string[];
   }>();
   const [clarification, setClarification] = useState("");
+  const [downloadNotice, setDownloadNotice] = useState("");
+  const downloadUrls = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(
+    () => () => {
+      downloadUrls.current.forEach((timer, url) => {
+        clearTimeout(timer);
+        URL.revokeObjectURL(url);
+      });
+      downloadUrls.current.clear();
+    },
+    []
+  );
   const cases = trpc.banking.cases.useQuery(undefined, {
     enabled: !compact && source === "cases",
     retry: false,
@@ -54,9 +68,11 @@ export function Activity({
     setDraft("");
     setApplied(undefined);
     setClarification("");
+    setDownloadNotice("");
   };
   const apply = (text: string) => {
     const result = parseActivityFilter(text, source);
+    setDownloadNotice("");
     setDraft(text);
     if (result.kind === "clarification") {
       setClarification(result.message);
@@ -69,6 +85,43 @@ export function Activity({
   const loadingCases = source === "cases" && cases.isLoading;
   const failedCases = source === "cases" && !!cases.error;
   const showResults = !clarification && !loadingCases && !failedCases;
+  const canExport =
+    showResults && count > 0 && !(source === "cases" && cases.isFetching);
+  const download = () => {
+    if (!canExport) return;
+    let url: string | undefined;
+    const anchor = document.createElement("a");
+    try {
+      // The exact rendered snapshot is exported locally. No fetch or command is involved.
+      const csv =
+        source === "samples"
+          ? sampleActivityCsv(sampleRows)
+          : approvalCasesCsv(caseRows);
+      url = URL.createObjectURL(
+        new Blob([csv], { type: "text/csv;charset=utf-8" })
+      );
+      anchor.href = url;
+      anchor.download = `smartbank-${source === "samples" ? "sample-statement" : "simulated-approval-cases"}-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      setDownloadNotice(
+        `CSV download started for ${count} ${source === "samples" ? "sample entries" : "simulated approval cases"}. Keep this file private.`
+      );
+      const createdUrl = url;
+      const timer = setTimeout(() => {
+        URL.revokeObjectURL(createdUrl);
+        downloadUrls.current.delete(createdUrl);
+      }, 1000);
+      downloadUrls.current.set(createdUrl, timer);
+    } catch {
+      if (url) URL.revokeObjectURL(url);
+      setDownloadNotice(
+        "CSV download could not start. Please try again. No payment action was taken."
+      );
+    } finally {
+      anchor.remove();
+    }
+  };
   return (
     <section className="sb-panel sb-activity">
       <div className="sb-section-head">
@@ -202,6 +255,35 @@ export function Activity({
               </button>
             )}
           </div>
+          <div className="sb-export-row">
+            <p id="sb-export-help">
+              Chart and CSV follow the applied results, not unapplied text. The
+              CSV contains only the visible rows; no signing credentials or
+              challenge data.
+            </p>
+            <button
+              type="button"
+              className="sb-button secondary"
+              onClick={download}
+              disabled={!canExport}
+              aria-describedby="sb-export-help"
+            >
+              Download CSV
+            </button>
+          </div>
+          <p className="sb-download-notice" role="status" aria-live="polite">
+            {downloadNotice}
+          </p>
+          {showResults && source === "samples" && (
+            <SpendingSummary rows={sampleRows} />
+          )}
+          {showResults && source === "cases" && (
+            <p className="sb-spending-case-note">
+              Spending chart unavailable for approval cases. Proposed, pending,
+              unknown and even simulator-confirmed cases are not actual bank
+              debits. Exported amounts are proposed principal, not money spent.
+            </p>
+          )}
           {clarification && <ErrorNotice message={clarification} />}
           {failedCases && (
             <ErrorNotice
