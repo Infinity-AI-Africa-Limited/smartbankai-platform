@@ -2852,15 +2852,15 @@
   transform: translateY(0);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .sb .sb-guided-step:not(.sb-instant),
-  .sb .sb-replacement-choice {
+  .sb .sb-review:not([data-guidance-motion="reduce"]) .sb-guided-step:not(.sb-instant),
+  .sb .sb-review:not([data-guidance-motion="reduce"]) .sb-guided-step:not(.sb-instant) .sb-replacement-choice {
     transition:
       opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
       transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
   }
   @starting-style {
-    .sb .sb-guided-step:not(.sb-instant),
-    .sb .sb-replacement-choice {
+    .sb .sb-review:not([data-guidance-motion="reduce"]) .sb-guided-step:not(.sb-instant),
+    .sb .sb-review:not([data-guidance-motion="reduce"]) .sb-guided-step:not(.sb-instant) .sb-replacement-choice {
       opacity: 0;
       transform: translateY(6px);
     }
@@ -2868,6 +2868,17 @@
 }
 .sb .sb-instant .sb-replacement-choice {
   transition: none;
+}
+.sb .sb-review[data-guidance-motion="reduce"] *,
+.sb .sb-review[data-guidance-motion="reduce"] *::before,
+.sb .sb-review[data-guidance-motion="reduce"] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+.sb .sb-review[data-guidance-motion="reduce"] .sb-guided-step,
+.sb .sb-review[data-guidance-motion="reduce"] .sb-replacement-choice {
+  opacity: 1 !important;
+  transform: none !important;
 }
 .sb .sb-filter-compose textarea:focus-visible,
 .sb .sb-step-title:focus-visible {
@@ -3031,3 +3042,11 @@
     justify-content: center;
   }
 }
+
+/* A presentation-only preference; it never pauses workflow timers. */
+.sb .sb-motion-control { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 16px; padding: 15px; margin: 20px 0; border: 1px solid #b7f3d62b; border-radius: 8px; background: #b7f3d606; }
+.sb .sb-motion-control label { font-size: 12px; color: #d6e5da; }
+.sb .sb-motion-control select { min-width: 0; max-width: 100%; padding: 10px; background: #101920; color: #d6e5da; border: 1px solid #b7f3d640; border-radius: 5px; font-size: 11px; }
+.sb .sb-motion-control p { grid-column: 1 / -1; font-size: 10px; line-height: 1.8; color: #b8cabb; margin: 0; }
+.sb .sb-motion-control select:focus-visible { outline: 2px solid var(--sb-mint); outline-offset: 3px; }
+@media (max-width: 767px) { .sb .sb-motion-control { grid-template-columns: 1fr; } .sb .sb-motion-control select { width: 100%; } }

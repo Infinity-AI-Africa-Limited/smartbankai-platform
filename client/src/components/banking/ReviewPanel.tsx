@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
+import { useGuidanceMotion } from "@/hooks/useGuidanceMotion";
 import {
   approvalStep,
   initialSigningMethod,
@@ -38,6 +39,7 @@ export function ReviewPanel({
   refresh: () => void;
 }) {
   const utils = trpc.useUtils();
+  const motion = useGuidanceMotion();
   const attempt = state.attempts.at(-1);
   const [method, setMethod] = useState<CredentialId | undefined>(() =>
     initialSigningMethod(state.attempts, data.credentials)
@@ -229,7 +231,10 @@ export function ReviewPanel({
   );
   return (
     <div className="sb-review-grid">
-      <section className="sb-panel sb-review">
+      <section
+        className="sb-panel sb-review"
+        data-guidance-motion={motion.reduced ? "reduce" : "system"}
+      >
         <div className="sb-card-kicker">
           <ShieldCheck size={15} /> TRUSTED TRANSACTION REVIEW
         </div>
@@ -344,6 +349,35 @@ export function ReviewPanel({
             {copied ? "References copied" : "Copy references"}
           </button>
         </details>
+        <div className="sb-motion-control">
+          <label htmlFor="sb-guidance-motion">Guidance motion</label>
+          <select
+            id="sb-guidance-motion"
+            value={motion.preference}
+            onChange={e =>
+              motion.choosePreference(
+                e.target.value === "reduce" ? "reduce" : "system"
+              )
+            }
+            aria-describedby="sb-guidance-motion-help sb-guidance-motion-storage"
+          >
+            <option value="system">Use device setting</option>
+            <option value="reduce">Reduce motion (no animations)</option>
+          </select>
+          <p id="sb-guidance-motion-help" role="status">
+            {motion.deviceReduces
+              ? "Your device requests reduced motion; guidance animations stay off."
+              : motion.reduced
+                ? "Guidance animations are off. Steps appear immediately."
+                : "Short guidance transitions follow your device setting."}{" "}
+            Expiry timers and signing controls always continue.
+          </p>
+          <p id="sb-guidance-motion-storage" role="status">
+            {motion.storageAvailable
+              ? "Preference saved only in this browser; no signing data is stored."
+              : "Browser storage unavailable. Your choice applies here but may not survive a reload."}
+          </p>
+        </div>
         {error && <ErrorNotice message={error.message} retry={refresh} />}
         <div
           key={`${state.status}:${attempt?.id ?? "review"}:${expired}`}

@@ -300,7 +300,7 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Export only current valid Activity rows using allowlisted columns, UTF-8 CSV escaping and formula-injection neutralisation
 - [x] Add exact filtered sample-debit category chart with accessible table; exclude credits and all simulated approval cases from bank spending
 - [x] Verify 366 tests, frozen install, TypeScript, audit, independent contract and build; actual downloads, zero reads/mutations and mobile layout pass
-- [ ] Add explicit device/reduced guidance motion preference without pausing signing deadlines or state updates
-- [ ] Verify preference persistence, blocked storage, device precedence, keyboard, fallback and expiry browser regressions
+- [x] Add explicit device/reduced guidance motion preference without pausing signing deadlines or state updates
+- [x] Verify preference persistence, blocked storage, device precedence, keyboard, fallback and expiry browser regressions
 - [ ] Deliver two incremental organisation PRs and mirrors, final checkpoint and exact-head required CI
-- [ ] Remove private short-lived browser test sessions after verification
+- [x] Remove private short-lived browser test sessions after verification

@@ -4,6 +4,7 @@ No SQL administration, authentication bypass, real token or live bank is used.
 """
 import json
 import os
+import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
@@ -99,6 +100,40 @@ with sync_playwright() as p:
         expect(page.get_by_role("heading", name="Use your hardware key")).to_be_visible()
         page.get_by_role("button", name="Key unavailable? Change authorisation method").click()
         expect(page.get_by_role("button", name="Request replacement challenge")).to_be_disabled()
+        # Explicit motion control is presentation-only and keyboard reachable.
+        motion = page.get_by_label("Guidance motion", exact=True)
+        before_commands = len(commands)
+        def seconds_left():
+            match = re.search(r"(\d+):(\d+)", page.locator(".sb-expiry").inner_text())
+            assert match, "Signing countdown missing"
+            return int(match[1]) * 60 + int(match[2])
+        before_timer = seconds_left()
+        motion.focus()
+        page.keyboard.press("End")
+        page.keyboard.press("Enter")
+        expect(motion).to_have_value("reduce")
+        expect(page.locator(".sb-review")).to_have_attribute("data-guidance-motion", "reduce")
+        for locator in [page.locator(".sb-guided-step"), page.locator(".sb-replacement-choice")]:
+            assert locator.evaluate("e => getComputedStyle(e).transitionDuration") == "0s"
+            assert locator.evaluate("e => getComputedStyle(e).opacity") == "1"
+            assert locator.evaluate("e => getComputedStyle(e).transform") == "none"
+        page.clock.run_for(2100)
+        assert seconds_left() < before_timer, "Motion control paused the challenge timer"
+        assert len(commands) == before_commands, "Motion preference invoked a workflow command"
+        page.emulate_media(reduced_motion="reduce")
+        motion.select_option("system")
+        expect(page.locator(".sb-review")).to_have_attribute("data-guidance-motion", "reduce")
+        expect(page.get_by_text("Your device requests reduced motion", exact=False)).to_be_visible()
+        page.emulate_media(reduced_motion="no-preference")
+        expect(page.locator(".sb-review")).to_have_attribute("data-guidance-motion", "system")
+        motion.select_option("reduce")
+        page.reload()
+        expect(page.get_by_label("Guidance motion", exact=True)).to_have_value("reduce")
+        expect(page.locator(".sb-review")).to_have_attribute("data-guidance-motion", "reduce")
+        page.goto(base + case_path.replace("/banking/", "/app/"))
+        expect(page.get_by_label("Guidance motion", exact=True)).to_have_value("reduce")
+        page.goto(base + case_path)
+        page.get_by_role("button", name="Key unavailable? Change authorisation method").click()
         page.get_by_role("radio", name="SmartBank mobile signer Simulated credential · no bank signature").check()
         expect(page.get_by_text("Active challenge: Hardware security key", exact=False)).to_be_visible()
         page.screenshot(path=str(out / "hardware-fallback-guide.png"), full_page=True)
@@ -154,8 +189,23 @@ with sync_playwright() as p:
         page.clock.fast_forward(3600000)
         expect(page.get_by_role("heading", name="Approval window expired", exact=True)).to_be_focused()
         expect(page.get_by_role("button", name="Review checked · continue")).to_have_count(0)
+        # Blocked browser storage keeps motion control usable without false persistence.
+        blocked = browser.new_context(viewport={"width": 390, "height": 844})
+        blocked.add_cookies([{"name": credentials["name"], "value": credentials["value"], "url": base, "httpOnly": True, "sameSite": "Lax"}])
+        # Third-party analytics independently assumes storage; isolate application behavior.
+        blocked.route("https://manus-analytics.com/**", lambda route: route.abort())
+        blocked.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });")
+        blocked_page = blocked.new_page()
+        blocked_page.on("pageerror", lambda error: errors.append(str(error)))
+        blocked_page.goto(base + case_path)
+        expect(blocked_page.get_by_text("Browser storage unavailable", exact=False)).to_be_visible()
+        blocked_page.get_by_label("Guidance motion", exact=True).select_option("reduce")
+        expect(blocked_page.locator(".sb-review")).to_have_attribute("data-guidance-motion", "reduce")
+        blocked_page.reload()
+        expect(blocked_page.get_by_label("Guidance motion", exact=True)).to_have_value("system")
+        blocked.close()
         assert not errors, errors
-        print(json.dumps({"passed": True, "casePath": case_path, "filterMutations": 0, "bothFallbackDirections": True, "reopenedMobile": True, "reducedMotionKeyboard": True, "consoleErrors": errors, "screenshots": str(out)}))
+        print(json.dumps({"passed": True, "casePath": case_path, "filterMutations": 0, "bothFallbackDirections": True, "reopenedMobile": True, "reducedMotionKeyboard": True, "explicitMotionPersistence": True, "motionTimerContinues": True, "devicePreferenceMinimum": True, "storageBlocked": True, "consoleErrors": errors, "screenshots": str(out)}))
     except Exception:
         page.screenshot(path=str(out / "failure.png"), full_page=True)
         print(page.locator("body").inner_text()[-6500:])
