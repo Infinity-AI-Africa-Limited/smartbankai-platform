@@ -282,3 +282,14 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Open authoritative organisation PR #14 and mirror PR #4 without merging main
 - [x] Remove private short-lived developer test-session files after verification
 - [x] Harden SQL current reads and critical-mutation cache cancellation; repeat the full fast-click browser journey three times successfully
+
+## Platform security and customer UX improvements — December 2026
+- [x] Audit the developed lockfile and verify critical fixes against published advisories
+- [x] Update direct/transitive packages, retain active Wouter patch, and pin pnpm
+- [x] Add high/critical CI audit gate and Express proxy-trust regression tests
+- [x] Pass frozen-lock installation, 103 tests, TypeScript, build, independent pinned ML contract and SQL-backed desktop/mobile smoke
+- [ ] Deliver separate security PR to the authoritative organisation and personal mirror
+- [ ] Add bounded read-only natural-language Activity filtering with explicit sources and visible constraints
+- [ ] Add numbered hardware/mobile signing guidance, explicit fallback and accessible reduced-motion transitions
+- [ ] Verify filter boundaries, no-mutation behaviour, both fallback directions, reopened cases and mobile/keyboard states
+- [ ] Deliver the separate UX PR to the organisation and mirror; save the tested combined checkpoint
