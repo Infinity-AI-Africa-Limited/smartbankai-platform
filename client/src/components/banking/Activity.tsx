@@ -309,12 +309,70 @@ export function Activity({
           </span>
           <h2>{compact ? "Recent activity" : "Activity & approval cases"}</h2>
         </div>
-        {compact && (
-          <Link href={`${prefix}/transactions`}>
-            View all <ArrowUpRight size={15} />
-          </Link>
-        )}
+        <div className="sb-activity-head-actions">
+          <details
+            className="sb-export-menu"
+            key={`export:${snapshotKey}`}
+            onKeyDown={event => {
+              if (event.key === "Escape" && event.currentTarget.open) {
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }
+            }}
+          >
+            <summary>Export transactions</summary>
+            <div className="sb-export-menu-options">
+              <p>
+                {showResults
+                  ? source === "samples"
+                    ? `${count} matching sample entries.`
+                    : `${count} matching simulated cases.`
+                  : "Results unavailable. Correct the filters or refresh read-only history before exporting."}{" "}
+                Export the applied filters and visible sort order.
+                {compact && source === "samples"
+                  ? " Includes all matching samples, not just the three recent rows."
+                  : ""}
+              </p>
+              <button
+                type="button"
+                className="sb-button secondary"
+                disabled={!canExport}
+                onClick={download}
+              >
+                Export CSV file
+              </button>
+              <button
+                type="button"
+                className="sb-button secondary"
+                disabled={!canExport || source !== "samples" || pdfPending}
+                onClick={() => {
+                  void downloadPdf();
+                }}
+                aria-busy={pdfPending}
+              >
+                Export PDF file
+              </button>
+              {source === "cases" && (
+                <small>
+                  Case history is CSV-only. Proposed simulator amounts are not a
+                  bank spending statement.
+                </small>
+              )}
+              <small>Keep exported financial information private.</small>
+            </div>
+          </details>
+          {compact && (
+            <Link href={`${prefix}/transactions`}>
+              View all <ArrowUpRight size={15} />
+            </Link>
+          )}
+        </div>
       </div>
+      {compact && (
+        <p className="sb-download-notice" role="status" aria-live="polite">
+          {downloadNotice}
+        </p>
+      )}
       {!compact && (
         <>
           <div
