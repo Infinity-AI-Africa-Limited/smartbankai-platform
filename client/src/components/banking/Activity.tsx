@@ -11,6 +11,13 @@ import {
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { sampleActivityCsv, approvalCasesCsv } from "@shared/activity-summary";
+import {
+  emptySpendingRefinement,
+  validateSpendingRefinement,
+  matchesSpendingRefinement,
+  spendingRefinementSummary,
+  type SpendingRefinement,
+} from "@shared/spending-refinement";
 import { SpendingSummary } from "./SpendingSummary";
 import { formatMoney, statusLabels } from "@shared/banking";
 import {
@@ -40,23 +47,52 @@ export function Activity({
   }>();
   const [clarification, setClarification] = useState("");
   const [downloadNotice, setDownloadNotice] = useState("");
+  const [refinement, setRefinement] = useState<SpendingRefinement>(
+    emptySpendingRefinement
+  );
+  const [badDateInput, setBadDateInput] = useState({ from: false, to: false });
+  const [dateInputVersion, setDateInputVersion] = useState(0);
+  const categories = Array.from(
+    new Set(data.activity.map(row => row.category))
+  ).sort();
+  const refinementError =
+    source === "samples"
+      ? badDateInput.from || badDateInput.to
+        ? "Complete each date in full, or clear it. An incomplete date is not an open bound."
+        : validateSpendingRefinement(refinement, categories)
+      : null;
+  const refinementSummary =
+    source === "samples" ? spendingRefinementSummary(refinement) : [];
+  const hasRefinement = !!(
+    refinement.from ||
+    refinement.to ||
+    refinement.category ||
+    badDateInput.from ||
+    badDateInput.to
+  );
+  const [pdfPending, setPdfPending] = useState(false);
+  const pdfInFlight = useRef(false);
+  const mounted = useRef(true);
   const downloadUrls = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       downloadUrls.current.forEach((timer, url) => {
         clearTimeout(timer);
         URL.revokeObjectURL(url);
       });
       downloadUrls.current.clear();
-    },
-    []
-  );
+    };
+  }, []);
   const cases = trpc.banking.cases.useQuery(undefined, {
     enabled: !compact && source === "cases",
     retry: false,
   });
   const sampleRows = data.activity.filter(
-    a => !applied || matchesSampleActivity(a, applied.filter)
+    a =>
+      (!applied || matchesSampleActivity(a, applied.filter)) &&
+      matchesSpendingRefinement(a, refinement)
   );
   const caseRows = (cases.data ?? []).filter(
     c => !applied || matchesApprovalCase(c, applied.filter)
@@ -64,11 +100,28 @@ export function Activity({
   const loaded =
     source === "samples" ? data.activity.length : (cases.data?.length ?? 0);
   const count = source === "samples" ? sampleRows.length : caseRows.length;
+  const resetRefinement = () => {
+    setRefinement(emptySpendingRefinement());
+    setBadDateInput({ from: false, to: false });
+    // Native date controls can retain incomplete segments while value is blank.
+    setDateInputVersion(version => version + 1);
+    setDownloadNotice("");
+  };
   const clear = () => {
     setDraft("");
     setApplied(undefined);
     setClarification("");
     setDownloadNotice("");
+    resetRefinement();
+  };
+  const refine = (next: SpendingRefinement) => {
+    setRefinement(next);
+    setDownloadNotice("");
+  };
+  const changeDate = (field: "from" | "to", input: HTMLInputElement) => {
+    const badInput = input.validity.badInput;
+    setBadDateInput(previous => ({ ...previous, [field]: badInput }));
+    refine({ ...refinement, [field]: input.value });
   };
   const apply = (text: string) => {
     const result = parseActivityFilter(text, source);
@@ -84,42 +137,125 @@ export function Activity({
   };
   const loadingCases = source === "cases" && cases.isLoading;
   const failedCases = source === "cases" && !!cases.error;
-  const showResults = !clarification && !loadingCases && !failedCases;
+  const showResults =
+    !clarification && !refinementError && !loadingCases && !failedCases;
+  // Also used after lazy PDF code loads: never download an out-of-date result set.
+  const snapshotKey = JSON.stringify({
+    source,
+    applied: applied?.summary,
+    refinement,
+    clarification,
+    refinementError,
+    rows:
+      source === "samples"
+        ? sampleRows.map(
+            ({ id, name, date, category, direction, amountMinor, review }) => [
+              id,
+              name,
+              date,
+              category,
+              direction,
+              amountMinor,
+              review,
+            ]
+          )
+        : caseRows.map(c => [c.id, c.version]),
+    showResults,
+  });
+  const latestSnapshot = useRef(snapshotKey);
+  latestSnapshot.current = snapshotKey;
   const canExport =
     showResults && count > 0 && !(source === "cases" && cases.isFetching);
-  const download = () => {
-    if (!canExport) return;
+  const saveBlob = (blob: Blob, filename: string) => {
     let url: string | undefined;
     const anchor = document.createElement("a");
     try {
-      // The exact rendered snapshot is exported locally. No fetch or command is involved.
-      const csv =
-        source === "samples"
-          ? sampleActivityCsv(sampleRows)
-          : approvalCasesCsv(caseRows);
-      url = URL.createObjectURL(
-        new Blob([csv], { type: "text/csv;charset=utf-8" })
-      );
+      url = URL.createObjectURL(blob);
       anchor.href = url;
-      anchor.download = `smartbank-${source === "samples" ? "sample-statement" : "simulated-approval-cases"}-${new Date().toISOString().slice(0, 10)}.csv`;
+      anchor.download = filename;
       document.body.appendChild(anchor);
       anchor.click();
-      setDownloadNotice(
-        `CSV download started for ${count} ${source === "samples" ? "sample entries" : "simulated approval cases"}. Keep this file private.`
-      );
       const createdUrl = url;
       const timer = setTimeout(() => {
         URL.revokeObjectURL(createdUrl);
         downloadUrls.current.delete(createdUrl);
       }, 1000);
       downloadUrls.current.set(createdUrl, timer);
-    } catch {
+    } catch (error) {
       if (url) URL.revokeObjectURL(url);
+      throw error;
+    } finally {
+      anchor.remove();
+    }
+  };
+  const download = () => {
+    if (!canExport) return;
+    try {
+      // The exact rendered snapshot is exported locally. No fetch or command is involved.
+      const csv =
+        source === "samples"
+          ? sampleActivityCsv(sampleRows)
+          : approvalCasesCsv(caseRows);
+      saveBlob(
+        new Blob([csv], { type: "text/csv;charset=utf-8" }),
+        `smartbank-${source === "samples" ? "sample-statement" : "simulated-approval-cases"}-${new Date().toISOString().slice(0, 10)}.csv`
+      );
+      setDownloadNotice(
+        `CSV download started for ${count} ${source === "samples" ? "sample entries" : "simulated approval cases"}. Keep this file private.`
+      );
+    } catch {
       setDownloadNotice(
         "CSV download could not start. Please try again. No payment action was taken."
       );
+    }
+  };
+  const downloadPdf = async () => {
+    if (!canExport || source !== "samples" || pdfInFlight.current) return;
+    const startedKey = snapshotKey;
+    const rows = sampleRows.map(
+      ({ id, name, category, date, direction, amountMinor, review }) => ({
+        id,
+        name,
+        category,
+        date,
+        direction,
+        amountMinor,
+        review,
+      })
+    );
+    const constraints = [
+      ...(applied?.summary ?? ["All sample entries"]),
+      ...refinementSummary,
+    ];
+    const generatedAt = new Date();
+    pdfInFlight.current = true;
+    setPdfPending(true);
+    setDownloadNotice("Preparing PDF spending report…");
+    try {
+      const { buildSampleSpendingPdf } = await import("@/lib/spending-pdf");
+      if (!mounted.current) return;
+      if (latestSnapshot.current !== startedKey) {
+        setDownloadNotice(
+          "Results changed while preparing the PDF. Download again for the current results."
+        );
+        return;
+      }
+      const pdf = buildSampleSpendingPdf({ rows, constraints, generatedAt });
+      saveBlob(
+        new Blob([pdf], { type: "application/pdf" }),
+        `smartbank-sample-spending-${generatedAt.toISOString().slice(0, 10)}.pdf`
+      );
+      setDownloadNotice(
+        `PDF download started for ${rows.length} sample entries, with the filtered spending summary. Keep this file private.`
+      );
+    } catch {
+      if (mounted.current)
+        setDownloadNotice(
+          "PDF download could not start. Please try again. No payment action was taken."
+        );
     } finally {
-      anchor.remove();
+      pdfInFlight.current = false;
+      if (mounted.current) setPdfPending(false);
     }
   };
   return (
@@ -224,9 +360,89 @@ export function Activity({
               </button>
             ))}
           </div>
+          {source === "samples" && (
+            <fieldset
+              className="sb-spending-refinement"
+              aria-describedby="sb-refinement-help"
+            >
+              <legend>Refine spending results</legend>
+              <p id="sb-refinement-help">
+                Narrow the applied search by inclusive statement dates or
+                category. Chart, listed entries, CSV and PDF update together.
+                Sample dates: 5–9 December 2026.
+              </p>
+              <div className="sb-refinement-fields">
+                <label>
+                  From date
+                  <input
+                    key={`from-${dateInputVersion}`}
+                    type="date"
+                    value={refinement.from}
+                    min="0001-01-01"
+                    max="9999-12-31"
+                    onInput={e => changeDate("from", e.currentTarget)}
+                    aria-invalid={!!refinementError}
+                    aria-describedby={
+                      refinementError ? "sb-refinement-error" : undefined
+                    }
+                  />
+                </label>
+                <label>
+                  To date
+                  <input
+                    key={`to-${dateInputVersion}`}
+                    type="date"
+                    value={refinement.to}
+                    min="0001-01-01"
+                    max="9999-12-31"
+                    onInput={e => changeDate("to", e.currentTarget)}
+                    aria-invalid={!!refinementError}
+                    aria-describedby={
+                      refinementError ? "sb-refinement-error" : undefined
+                    }
+                  />
+                </label>
+                <label>
+                  Transaction category
+                  <select
+                    aria-label="Transaction category"
+                    value={refinement.category}
+                    onChange={e =>
+                      refine({ ...refinement, category: e.target.value })
+                    }
+                  >
+                    <option value="">All categories</option>
+                    {categories.map(category => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {hasRefinement && (
+                <button
+                  type="button"
+                  className="sb-text-button"
+                  onClick={resetRefinement}
+                >
+                  Reset date & category
+                </button>
+              )}
+              {refinementError && (
+                <p id="sb-refinement-error" role="alert">
+                  {refinementError}
+                </p>
+              )}
+            </fieldset>
+          )}
           <div className="sb-filter-summary">
             <div role="status" aria-live="polite">
-              {clarification ? (
+              {refinementError ? (
+                <p>
+                  Results unavailable. Correct the date or category refinement.
+                </p>
+              ) : clarification ? (
                 <p>No filter applied. Clarify your search below.</p>
               ) : loadingCases ? (
                 <p>Loading your approval cases…</p>
@@ -238,7 +454,7 @@ export function Activity({
                     {count} of {loaded}
                   </strong>{" "}
                   {source === "samples" ? "sample entries" : "loaded cases"}
-                  {applied ? " match" : " shown"}.
+                  {applied || hasRefinement ? " match" : " shown"}.
                 </p>
               )}
               {applied && !clarification && (
@@ -248,8 +464,15 @@ export function Activity({
                   ))}
                 </div>
               )}
+              {!refinementError && refinementSummary.length > 0 && (
+                <div className="sb-filter-chips">
+                  {refinementSummary.map(item => (
+                    <span key={item}>{item}</span>
+                  ))}
+                </div>
+              )}
             </div>
-            {(draft || applied || clarification) && (
+            {(draft || applied || clarification || hasRefinement) && (
               <button type="button" className="sb-text-button" onClick={clear}>
                 <X size={14} /> Clear filter
               </button>
@@ -257,25 +480,41 @@ export function Activity({
           </div>
           <div className="sb-export-row">
             <p id="sb-export-help">
-              Chart and CSV follow the applied results, not unapplied text. The
-              CSV contains only the visible rows; no signing credentials or
-              challenge data.
+              Chart, CSV and PDF follow the applied results and date/category
+              refinements, not unapplied text. Downloads contain only visible
+              sample entries or allowlisted case fields; no signing credentials
+              or challenge data. PDF spending reports cover the sample statement
+              only.
             </p>
-            <button
-              type="button"
-              className="sb-button secondary"
-              onClick={download}
-              disabled={!canExport}
-              aria-describedby="sb-export-help"
-            >
-              Download CSV
-            </button>
+            <div className="sb-export-actions">
+              <button
+                type="button"
+                className="sb-button secondary"
+                onClick={download}
+                disabled={!canExport}
+                aria-describedby="sb-export-help"
+              >
+                Download CSV
+              </button>
+              <button
+                type="button"
+                className="sb-button secondary"
+                onClick={() => {
+                  void downloadPdf();
+                }}
+                disabled={!canExport || source !== "samples" || pdfPending}
+                aria-describedby="sb-export-help"
+                aria-busy={pdfPending}
+              >
+                {pdfPending ? "Preparing PDF…" : "Download PDF report"}
+              </button>
+            </div>
           </div>
           <p className="sb-download-notice" role="status" aria-live="polite">
             {downloadNotice}
           </p>
           {showResults && source === "samples" && (
-            <SpendingSummary rows={sampleRows} />
+            <SpendingSummary key={snapshotKey} rows={sampleRows} />
           )}
           {showResults && source === "cases" && (
             <p className="sb-spending-case-note">
@@ -371,7 +610,7 @@ export function Activity({
         <div className="sb-empty">
           <ShieldCheck size={24} />
           <p>
-            {applied
+            {applied || hasRefinement
               ? "No matches in this data source. Change a constraint or clear the filter."
               : source === "cases"
                 ? "No approval cases yet. A transfer starts with a review, never an AI action."

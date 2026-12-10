@@ -305,3 +305,13 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Deliver organisation PRs #17/#18 and personal mirrors #7/#8 without merging main
 - [x] Save final combined checkpoint and verify exact-head required CI in both repositories
 - [x] Remove private short-lived browser test sessions after verification
+
+## Spending date/category refinements, PDF reports and chart tooltips — December 2026
+- [x] Add pure inclusive date/category refinements with strict validation and intersection tests
+- [x] Share refined snapshot across chart, transaction list, CSV and local PDF report
+- [x] Add accessible hover/focus/touch transaction details with Escape dismissal and no animations
+- [x] Verify report allowlist, exact totals, Unicode rendering, pagination and privacy
+- [x] Run frozen install, TypeScript, tests, audit, independent contract, build and SQL-backed browser regressions
+- [ ] Update Claude handoff; mirror new review PR without merging main
+- [ ] Save final checkpoint and verify required CI on both exact delivered heads
+- [x] Remove private short-lived browser test sessions after verification
