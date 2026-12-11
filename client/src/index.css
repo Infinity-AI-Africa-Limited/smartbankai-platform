@@ -3516,3 +3516,34 @@ body[data-smartbank-theme="light"] .sb-voice-dialog .sb-button.secondary { backg
   .sb .sb-services .sb-field { width: 100%; }
   .sb .sb-content { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
+
+/* Cold dashboard transaction reads: decorative, non-interactive placeholders. */
+.sb .sb-activity-loading { max-width: 760px; }
+.sb .sb-activity-loading-note { color: var(--sb-muted); font-size: 12px; margin: 14px 0 0; }
+.sb .sb-transaction-skeleton-row {
+  display: flex; align-items: center; gap: 12px; min-height: 102px;
+  padding: 17px 0; border-bottom: 1px solid var(--sb-line);
+}
+.sb .sb-transaction-skeleton-row:last-child { border-bottom: 0; }
+.sb .sb-skeleton-shape {
+  display: block; position: relative; overflow: hidden;
+  background: var(--sb-line); border-radius: 5px;
+}
+.sb .sb-skeleton-icon { width: 34px; height: 34px; border-radius: 11px; flex: 0 0 34px; }
+.sb .sb-skeleton-copy { display: grid; gap: 8px; flex: 1; min-width: 0; }
+.sb .sb-skeleton-name { width: min(65%, 150px); height: 12px; }
+.sb .sb-skeleton-meta { width: min(85%, 190px); height: 9px; }
+.sb .sb-skeleton-amount { width: clamp(48px, 14vw, 84px); height: 12px; flex-shrink: 0; }
+@keyframes sb-activity-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sb .sb-activity-loading[data-motion="full"] .sb-skeleton-shape::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, var(--sb-muted), transparent);
+    opacity: 0.16; transform: translateX(-100%);
+    /* Stop after 4.8 seconds; a slow response retains readable static shapes. */
+    animation: sb-activity-shimmer 1.6s ease-in-out 3;
+  }
+}

@@ -26,6 +26,10 @@ import {
 } from "@/components/banking/TaskCards";
 import { ReviewPanel } from "@/components/banking/ReviewPanel";
 import { Activity } from "@/components/banking/Activity";
+import {
+  DashboardActivitySkeleton,
+  showDashboardActivitySkeleton,
+} from "@/components/banking/DashboardActivitySkeleton";
 import { ActivityNavigation } from "@/components/banking/ActivityNavigation";
 import { SpendingDonut } from "@/components/banking/SpendingDonut";
 import { ConnectionNotice } from "@/components/banking/ConnectionNotice";
@@ -243,6 +247,14 @@ function ScopedCustomerBanking() {
           Loading your banking workspace…
         </div>
       )}
+      {showDashboardActivitySkeleton({
+        home: ["dashboard", "home"].includes(view ?? ""),
+        hasData: !!data,
+        pending: bootstrap.isPending,
+        fetchStatus: bootstrap.fetchStatus,
+        online,
+        hasError: !!bootstrap.error,
+      }) && <DashboardActivitySkeleton />}
       {bootstrap.error && (
         <ErrorNotice
           message={customerReadErrorMessage(
