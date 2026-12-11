@@ -233,6 +233,14 @@ function ScopedCustomerBanking() {
       )}
     </div>
   );
+  const loadingRecent = showDashboardActivitySkeleton({
+    home: ["dashboard", "home"].includes(view ?? ""),
+    hasData: !!data,
+    pending: bootstrap.isPending,
+    fetchStatus: bootstrap.fetchStatus,
+    online,
+    hasError: !!bootstrap.error,
+  });
   return (
     <BankShell
       notice={
@@ -243,18 +251,11 @@ function ScopedCustomerBanking() {
       }
     >
       {bootstrap.isLoading && online && (
-        <div className="sb-loading" role="status">
+        <div className={loadingRecent ? "sr-only" : "sb-loading"} role="status">
           Loading your banking workspace…
         </div>
       )}
-      {showDashboardActivitySkeleton({
-        home: ["dashboard", "home"].includes(view ?? ""),
-        hasData: !!data,
-        pending: bootstrap.isPending,
-        fetchStatus: bootstrap.fetchStatus,
-        online,
-        hasError: !!bootstrap.error,
-      }) && <DashboardActivitySkeleton />}
+      {loadingRecent && <DashboardActivitySkeleton />}
       {bootstrap.error && (
         <ErrorNotice
           message={customerReadErrorMessage(

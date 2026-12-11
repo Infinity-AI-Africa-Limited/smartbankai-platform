@@ -356,3 +356,18 @@ The unfinished private-staging items in this section remain deferred at Richard'
 - [x] Enforce final delivery gate: save and mirror the managed checkpoint, then verify verification/build/isolated-SQL CI on that exact head in both PRs
 
 Native app distribution, live-bank/signing/provider integrations, bank-approved deployment controls/UAT, historical migration-chain reconciliation and deferred ML activation remain separate work, not completed production capabilities.
+
+## Dashboard transaction loading and interaction — December 2026
+- [x] Add three decorative theme-aware skeleton rows only for actual online cold dashboard/home reads
+- [x] Preserve one accessible announcement; exclude offline/error/non-home/cached-data states and fake transaction content
+- [x] Bound shimmer to 4.8 seconds and honor OS/application reduced-motion preferences
+- [x] Scope subtle mint hover/1px icon feedback to compact Activity with fine-pointer/motion gating
+- [x] Preserve geometry, immediate keyboard focus/visible details ring and native keyboard/touch behavior without making rows buttons
+- [x] Correct hover-versus-focus specificity and the browser harness's real-batch interception race
+- [x] Pass application/test TypeScript, 1,516 tests across 36 files, build and 15 strengthened focused loading/hover tests
+- [x] Pass actual desktop/390px/320px loading, hover/focus, motion, offline/failure/non-home and genuine touch-only checks with zero page errors/banking mutations
+- [x] Retain passing export/theme/timer and offline/search/donut regressions; inspect screenshots and remove guarded fixtures/locks/private sessions
+- [x] Open organisation PR #23 → #24 and personal mirrors #13 → #14 after prototype-completion #22/#12; update Claude context without merging main
+- [x] Require final managed checkpoint mirroring and exact-head verification/build/isolated-SQL CI on both PR pairs before delivery
+
+This presentation update does not activate ML/live banking, alter backend/signing authority, reconcile historical migrations or create a native app.

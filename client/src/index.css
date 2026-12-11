@@ -3547,3 +3547,29 @@ body[data-smartbank-theme="light"] .sb-voice-dialog .sb-button.secondary { backg
     animation: sb-activity-shimmer 1.6s ease-in-out 3;
   }
 }
+
+/* Dashboard rows retain their existing details control; the row is not a button. */
+.sb .sb-activity-compact .sb-transaction-row { position: relative; isolation: isolate; }
+.sb .sb-activity-compact .sb-transaction-row::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  border-radius: 10px; background: color-mix(in srgb, var(--sb-mint) 6%, transparent);
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sb .sb-activity-compact .sb-transaction-row:hover::before { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .sb .sb-activity-compact[data-motion="full"] .sb-transaction-row::before {
+    transition: opacity 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .sb .sb-activity-compact[data-motion="full"] .sb-transaction-row > .sb-transaction-icon {
+    transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .sb .sb-activity-compact[data-motion="full"] .sb-transaction-row:hover > .sb-transaction-icon {
+    transform: translateY(-1px);
+  }
+}
+/* Keyboard feedback is immediate, including when focus enters a hovered row. */
+.sb .sb-activity-compact[data-motion] .sb-transaction-row:focus-within::before { opacity: 1; transition: none; }
+.sb .sb-activity-compact[data-motion] .sb-transaction-row:focus-within > .sb-transaction-icon { transform: none; transition: none; }
+.sb .sb-activity-compact .sb-entry-details > summary:focus-visible { outline: 2px solid var(--sb-mint); outline-offset: 3px; border-radius: 4px; }
