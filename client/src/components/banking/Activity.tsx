@@ -36,6 +36,7 @@ import {
 } from "@shared/activity-navigation";
 import { ActivityNavigation } from "./ActivityNavigation";
 import { useBrowserOnline } from "@/hooks/useBrowserOnline";
+import { useGuidanceMotion } from "@/hooks/useGuidanceMotion";
 import { customerReadErrorMessage } from "@shared/customer-availability";
 import { CustomerTransactionDetails } from "./CustomerTransactionDetails";
 
@@ -74,6 +75,7 @@ export function Activity({
     setSort,
   } = view;
   const online = useBrowserOnline();
+  const { reduced } = useGuidanceMotion();
   const [downloadNotice, setDownloadNotice] = useState("");
   const categories = Array.from(
     new Set(data.activity.map(row => row.category))
@@ -302,7 +304,10 @@ export function Activity({
     }
   };
   return (
-    <section className="sb-panel sb-activity">
+    <section
+      className={`sb-panel sb-activity${compact ? " sb-activity-compact" : ""}`}
+      data-motion={compact ? (reduced ? "reduced" : "full") : undefined}
+    >
       <div className="sb-section-head">
         <div>
           <span className="sb-eyebrow">
