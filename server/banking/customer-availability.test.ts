@@ -143,7 +143,7 @@ function notice(overrides: Partial<ConnectionNoticeProps> = {}) {
   return renderToStaticMarkup(
     createElement(
       Router,
-      { ssrPath: "/banking", children: null },
+      { ssrPath: "/banking" },
       createElement(ConnectionNotice, {
         integration: disconnectedIntegration,
         mode: "sandbox",
@@ -278,7 +278,7 @@ describe("passive browser connectivity hook", () => {
     ) => {
       initialOnline = typeof initial === "function" ? initial() : initial;
       return [initialOnline, setOnline];
-    }) as unknown as typeof useState);
+    }) as typeof useState);
     vi.mocked(useEffect).mockImplementation(callback => {
       effect = callback;
     });

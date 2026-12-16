@@ -36,9 +36,7 @@ import {
 } from "@shared/activity-navigation";
 import { ActivityNavigation } from "./ActivityNavigation";
 import { useBrowserOnline } from "@/hooks/useBrowserOnline";
-import { useGuidanceMotion } from "@/hooks/useGuidanceMotion";
 import { customerReadErrorMessage } from "@shared/customer-availability";
-import { CustomerTransactionDetails } from "./CustomerTransactionDetails";
 
 /** Search only the supplied sample rows or the authenticated, bounded case read. No command mutation is imported. */
 export function Activity({
@@ -75,7 +73,6 @@ export function Activity({
     setSort,
   } = view;
   const online = useBrowserOnline();
-  const { reduced } = useGuidanceMotion();
   const [downloadNotice, setDownloadNotice] = useState("");
   const categories = Array.from(
     new Set(data.activity.map(row => row.category))
@@ -304,10 +301,7 @@ export function Activity({
     }
   };
   return (
-    <section
-      className={`sb-panel sb-activity${compact ? " sb-activity-compact" : ""}`}
-      data-motion={compact ? (reduced ? "reduced" : "full") : undefined}
-    >
+    <section className="sb-panel sb-activity">
       <div className="sb-section-head">
         <div>
           <span className="sb-eyebrow">
@@ -729,7 +723,6 @@ export function Activity({
                   <small className="sb-amber">Marked for review</small>
                 )}
               </span>
-              <CustomerTransactionDetails row={a} prefix={prefix} />
             </div>
           ))}
         </div>
