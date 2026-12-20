@@ -73,6 +73,14 @@ export function BankShell({
     { href: `${prefix}/transfer`, label: "Transfer", icon: ArrowUpRight },
     { href: `${prefix}/help`, label: "Help", icon: CircleHelp },
   ];
+  const isCurrent = (href: string) =>
+    location === href ||
+    (href === `${prefix}/transfer` &&
+      location.startsWith(`${prefix}/review/`)) ||
+    (href === `${prefix}/help` &&
+      ["cards", "loans", "payments"].some(
+        page => location === `${prefix}/${page}`
+      ));
   return (
     <div
       className={`sb ${mobile ? "sb-mobile-channel" : ""}`}
@@ -96,8 +104,8 @@ export function BankShell({
                 <Link
                   key={n.href}
                   href={n.href}
-                  className={location === n.href ? "active" : ""}
-                  aria-current={location === n.href ? "page" : undefined}
+                  className={isCurrent(n.href) ? "active" : ""}
+                  aria-current={isCurrent(n.href) ? "page" : undefined}
                 >
                   {n.label === "Ask SmartBank" && <Sparkles size={15} />}
                   {n.label}
@@ -207,7 +215,7 @@ export function BankShell({
               ? "Offline · loaded samples only. Live status is unverified; no payment is queued."
               : (notice ?? "Loading bank connection status…")}
           </div>
-          <main id="banking-main" className="sb-content">
+          <main id="banking-main" tabIndex={-1} className="sb-content">
             {children}
           </main>
           <footer className="sb-footer">
@@ -228,8 +236,8 @@ export function BankShell({
               <Link
                 key={n.href}
                 href={n.href}
-                className={`${location === n.href ? "active" : ""} ${n.label === "Ask SmartBank" ? "sb-ask-nav" : ""}`}
-                aria-current={location === n.href ? "page" : undefined}
+                className={`${isCurrent(n.href) ? "active" : ""} ${n.label === "Ask SmartBank" ? "sb-ask-nav" : ""}`}
+                aria-current={isCurrent(n.href) ? "page" : undefined}
               >
                 <n.icon size={21} />
                 <span>{n.label === "Ask SmartBank" ? "Ask" : n.label}</span>
