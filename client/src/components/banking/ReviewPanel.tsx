@@ -33,11 +33,14 @@ export function ReviewPanel({
   data,
   prefix,
   refresh,
+  serverClockOffsetMs = 0,
 }: {
   state: ApprovalCase;
   data: Bootstrap;
   prefix: string;
   refresh: () => void;
+  /** Server time minus device time; see serverClockOffset. */
+  serverClockOffsetMs?: number;
 }) {
   const utils = trpc.useUtils();
   const motion = useGuidanceMotion();
@@ -53,13 +56,18 @@ export function ReviewPanel({
   const stepHasFocus = useRef(false);
   const [checked, setChecked] = useState(false);
   const [lostResponse, setLostResponse] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  // Deadlines are server timestamps, so judge them by the server's clock, not
+  // the device's. A ref keeps the running interval on the latest estimate.
+  const clockOffset = useRef(serverClockOffsetMs);
+  clockOffset.current = serverClockOffsetMs;
+  const serverTime = () => Date.now() + clockOffset.current;
+  const [now, setNow] = useState(serverTime);
   const [copied, setCopied] = useState(false);
   const keys = useRef(new Map<string, string>());
   useEffect(() => {
-    let deadlineObserved = Date.now() >= state.expiresAt;
+    let deadlineObserved = serverTime() >= state.expiresAt;
     const t = setInterval(() => {
-      const timestamp = Date.now();
+      const timestamp = serverTime();
       if (!deadlineObserved && timestamp >= state.expiresAt) {
         deadlineObserved = true;
         // Capture ownership before React detaches a focused expired control.

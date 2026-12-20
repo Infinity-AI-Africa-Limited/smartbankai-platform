@@ -190,14 +190,30 @@ export const caseCommandSchema = z
   .strict();
 export type PrepareTransferInput = z.infer<typeof prepareTransferSchema>;
 export type CaseCommand = z.infer<typeof caseCommandSchema>;
+const MINOR_UNITS = /^(-?)(\d{1,100})$/;
+
+/**
+ * NGN from kobo, computed exactly: this renders the amount, fee and total a
+ * customer confirms before signing, so it never passes through a float.
+ * Text that is not whole kobo renders as unknown rather than as a number.
+ */
 export function formatMoney(minor: string, compact = false): string {
-  const value = Number(minor) / 100;
-  return new Intl.NumberFormat("en-NG", {
-    style: "currency",
-    currency: "NGN",
-    maximumFractionDigits: compact ? 0 : 2,
-    minimumFractionDigits: compact ? 0 : 2,
-  }).format(value);
+  const match = MINOR_UNITS.exec(typeof minor === "string" ? minor.trim() : "");
+  if (!match) return "—";
+  const [, sign, digits] = match;
+  const hundred = BigInt(100);
+  const kobo = BigInt(digits);
+  // Compact shows whole naira, rounding half away from zero as Intl does.
+  const naira =
+    kobo / hundred +
+    (compact && (kobo % hundred) * BigInt(2) >= hundred ? BigInt(1) : BigInt(0));
+  const shown = compact ? naira : kobo;
+  const negative = sign === "-" && shown !== BigInt(0);
+  const grouped = naira.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const fraction = compact
+    ? ""
+    : `.${(kobo % hundred).toString().padStart(2, "0")}`;
+  return `${negative ? "-" : ""}₦${grouped}${fraction}`;
 }
 export const statusLabels: Record<CaseStatus, string> = {
   review: "Ready for your review",

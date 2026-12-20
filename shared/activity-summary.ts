@@ -1,4 +1,22 @@
-import type { ApprovalCase } from "./banking";
+import type { ApprovalCase, ExperienceMode } from "./banking";
+
+/**
+ * What an exported approval case may claim about bank money. Exhaustive over
+ * ExperienceMode: adding a live mode fails to compile here rather than
+ * exporting a record that says no money moved when it did.
+ */
+function moneyMovedLabel(mode: ExperienceMode): string {
+  switch (mode) {
+    // Neither mode connects a bank: sandbox runs the simulator, disconnected runs nothing.
+    case "sandbox":
+    case "disconnected":
+      return "No - disconnected preview";
+    default: {
+      const unhandled: never = mode;
+      throw new Error(`Unhandled experience mode: ${String(unhandled)}`);
+    }
+  }
+}
 
 export type SampleActivity = {
   id: string;
@@ -129,7 +147,7 @@ export function approvalCasesCsv(rows: readonly ApprovalCase[]): string {
       row.status,
       "NGN",
       decimalNgn(row.envelope.amountMinor),
-      "No - disconnected preview",
+      moneyMovedLabel(row.mode),
     ])
   );
 }

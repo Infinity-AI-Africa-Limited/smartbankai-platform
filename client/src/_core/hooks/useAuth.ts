@@ -3,6 +3,8 @@ import { trpc } from "@/lib/trpc";
 import { TRPCClientError } from "@trpc/client";
 import { useCallback, useEffect, useMemo } from "react";
 
+export const LEGACY_USER_INFO_KEY = "manus-runtime-user-info";
+
 type UseAuthOptions = {
   redirectOnUnauthenticated?: boolean;
   redirectPath?: string;
@@ -45,15 +47,15 @@ export function useAuth(options?: UseAuthOptions) {
   }, [logoutMutation, utils]);
 
   useEffect(() => {
+    // Earlier builds copied the whole signed-in user (name, email, OAuth subject,
+    // role, tenant) into localStorage, where it outlived the session on shared
+    // devices and nothing read it. Remove any copy left behind; never write it.
     try {
-      localStorage.setItem(
-        "manus-runtime-user-info",
-        JSON.stringify(meQuery.data)
-      );
+      localStorage.removeItem(LEGACY_USER_INFO_KEY);
     } catch {
-      // Optional display metadata must not gate server-derived authentication.
+      // Blocked storage must not gate server-derived authentication.
     }
-  }, [meQuery.data]);
+  }, []);
 
   const state = useMemo(() => {
     return {

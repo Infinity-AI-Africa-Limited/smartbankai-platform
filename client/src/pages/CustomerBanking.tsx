@@ -18,6 +18,7 @@ import { trpc } from "@/lib/trpc";
 import { type IntentResult } from "@shared/banking";
 import { BankShell } from "@/components/banking/BankShell";
 import { displayNgn } from "@shared/activity-summary";
+import { serverClockOffset } from "@shared/server-clock";
 import {
   AskComposer,
   ErrorNotice,
@@ -730,6 +731,10 @@ function CustomerWorkspace({
                 state={currentCase.data}
                 data={data}
                 prefix={prefix}
+                serverClockOffsetMs={serverClockOffset(
+                  bootstrap.data?.serverNow,
+                  bootstrap.dataUpdatedAt
+                )}
                 refresh={() => {
                   void currentCase.refetch();
                 }}
