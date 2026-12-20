@@ -27,29 +27,86 @@ SmartBank AI is architected to scale from a single-tenant pilot deployment to a 
 
 ### Indexing Strategy (Implemented)
 
-All high-traffic query paths are covered by composite indexes applied via `scripts/add-scale-indexes.mjs`. The following 36 indexes are active:
+Scale indexes are declared in `drizzle/schema.ts` and created by migrations `drizzle/0005_scale_indexes.sql` (35 indexes) and `drizzle/0006_list_order_indexes.sql` (8 list-read indexes), so every database built with `pnpm db:migrate` has them and CI verifies them against MySQL. 43 indexes across 14 tables:
 
-**Transactions Table** — the highest-volume table at scale:
-- `(tenantId, createdAt DESC)` — time-ordered transaction feeds per tenant
-- `(tenantId, fraudStatus, createdAt DESC)` — fraud alert queues
-- `(tenantId, channel, createdAt DESC)` — channel analytics breakdowns
-- `(tenantId, customerId, createdAt DESC)` — Customer 360 transaction history
-- `(tenantId, riskScore DESC)` — risk-ranked transaction views
-- `(transactionRef)` — unique lookup by reference (UNIQUE index)
+**transactions**
+- `idx_txn_tenant_created` — `(tenantId, createdAt)`
+- `idx_txn_fraud_status` — `(tenantId, fraudStatus, createdAt)`
+- `idx_txn_customer` — `(tenantId, customerId, createdAt)`
+- `idx_txn_channel` — `(tenantId, channel, createdAt)`
+- `idx_txn_status` — `(tenantId, status, createdAt)`
+- `idx_txn_risk_score` — `(tenantId, riskScore, createdAt)`
 
-**Customers Table:**
-- `(tenantId, createdAt DESC)` — customer list pagination
-- `(tenantId, riskCategory)` — risk-segmented customer queries
-- `(tenantId, segment)` — segment-based personalization queries
-- `(bvn)`, `(nin)` — KYC identity lookups (UNIQUE indexes)
-- `(tenantId, accountNumber)` — account lookup
+**customers**
+- `idx_cust_tenant_created` — `(tenantId, createdAt)`
+- `idx_cust_tenant_active` — `(tenantId, isActive, createdAt)`
+- `idx_cust_segment` — `(tenantId, segment, isActive)`
+- `idx_cust_risk` — `(tenantId, riskRating, isActive)`
+- `idx_cust_kyc` — `(tenantId, kycLevel, isActive)`
+- `idx_cust_state` — `(tenantId, state)`
+- `idx_cust_credit_score` — `(tenantId, creditScore)`
+- `idx_cust_bvn` — `(bvn)`
+- `idx_cust_account` — `(accountNumber)`
 
-**Agent Events Table:**
-- `(tenantId, agentName, createdAt DESC)` — per-agent event streams
-- `(tenantId, status, createdAt DESC)` — failed event monitoring
-- `(transactionId)` — event-to-transaction joins
+**agent_events**
+- `idx_ae_tenant_created` — `(tenantId, createdAt)`
+- `idx_ae_tenant_agent` — `(tenantId, agentName, createdAt)`
+- `idx_ae_status` — `(tenantId, status, createdAt)`
+- `idx_ae_entity` — `(tenantId, entityType, entityId)`
 
-**AML Alerts, Credit Applications, Compliance Reports, Channel Sessions** — all indexed on `(tenantId, createdAt DESC)` and status fields.
+**channel_sessions**
+- `idx_cs_tenant_started` — `(tenantId, startedAt)`
+- `idx_cs_tenant_channel` — `(tenantId, channel, startedAt)`
+- `idx_cs_customer` — `(tenantId, customerId, startedAt)`
+- `idx_cs_status` — `(tenantId, status, startedAt)`
+
+**aml_alerts**
+- `idx_aml_tenant_created` — `(tenantId, createdAt)`
+- `idx_aml_tenant_status` — `(tenantId, status, createdAt)`
+- `idx_aml_severity` — `(tenantId, severity, status)`
+- `idx_aml_customer` — `(tenantId, customerId)`
+
+**credit_applications**
+- `idx_ca_tenant_created` — `(tenantId, createdAt)`
+- `idx_ca_tenant_status` — `(tenantId, status, createdAt)`
+- `idx_ca_customer` — `(tenantId, customerId)`
+
+**audit_logs**
+- `idx_audit_tenant` — `(tenantId, createdAt)`
+- `idx_audit_user` — `(userId, createdAt)`
+- `idx_audit_resource` — `(tenantId, resource, resourceId)`
+
+**agent_metrics**
+- `idx_am_agent_time` — `(agentName, recordedAt)`
+- `idx_am_tenant_time` — `(tenantId, recordedAt)`
+
+**billing_records**
+- `idx_billing_tenant` — `(tenantId, createdAt)`
+
+**chat_messages**
+- `idx_chat_user` — `(userId, createdAt)`
+- `idx_chat_tenant` — `(tenantId, createdAt)`
+
+**compliance_reports**
+- `idx_cr_tenant_created` — `(tenantId, createdAt)`
+- `idx_cr_tenant_status` — `(tenantId, status, createdAt)`
+
+**users**
+- `idx_users_tenant_created` — `(tenantId, createdAt)`
+
+**data_sources**
+- `idx_ds_tenant_created` — `(tenantId, createdAt)`
+
+**tenant_agents**
+- `idx_ta_tenant` — `(tenantId, isEnabled)`
+
+An index returns rows already in the requested order only when every key column before the order column is fixed by an equality filter. So each tenant list read (`WHERE tenantId = ? ORDER BY createdAt DESC`) has its own `(tenantId, createdAt)` index: `(tenantId, status, createdAt)` serves only reads that also filter by `status`, and would otherwise leave MySQL sorting every row the tenant has on each page load. `server/query-indexes.test.ts` reads every ordered query in `server/db.ts` and fails CI when a scoped read, with or without its optional filters, has no serving index.
+
+Key columns are ascending: drizzle cannot declare descending key parts for MySQL, and none is needed, because each read orders by one column in one direction, which MySQL 8 serves with a backward index scan. A descending key part only matters for mixed-direction ordering, which no query uses.
+
+Known gap: the platform-owner reads that list across all tenants (`getAll…ForPlatform`, `getLatestAgentMetrics`) have no equality filter, so they still scan and sort the whole table. They are owner-only and limited; add a `(createdAt)` index to a table if its cross-tenant view becomes hot.
+
+History: these were previously applied out-of-band by `scripts/add-scale-indexes.mjs`, now removed. It used `CREATE INDEX IF NOT EXISTS`, which MySQL 8 rejects as a syntax error, and caught every error other than a duplicate name, so on MySQL it created no indexes and still exited successfully. Its `idx_txn_ref` was also dropped here as redundant: it duplicated the unique index on `transactions.transactionRef`. The script also lacked the eight list-read indexes that migration 0006 adds: its status-, segment- and channel-led indexes could not serve the unfiltered tenant lists.
 
 ### Connection Pooling (Implemented)
 

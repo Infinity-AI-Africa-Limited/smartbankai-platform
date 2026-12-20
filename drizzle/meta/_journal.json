@@ -36,6 +36,20 @@
       "when": 1797762983820,
       "tag": "0004_reconcile_schema_drift",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1797765899761,
+      "tag": "0005_scale_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1797780345104,
+      "tag": "0006_list_order_indexes",
+      "breakpoints": true
     }
   ]
 }
