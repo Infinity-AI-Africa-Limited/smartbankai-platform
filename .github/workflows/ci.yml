@@ -13,6 +13,27 @@ jobs:
   verify:
     name: Type-check, test, and verify ML compatibility
     runs-on: ubuntu-latest
+
+    # Without a database the suite's database paths return early and the
+    # migration chain is never executed, which is how it fell far enough behind
+    # schema.ts that a clean deploy could not run the application.
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MYSQL_DATABASE: smartbank_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+
+    env:
+      DATABASE_URL: mysql://root:ci@127.0.0.1:3306/smartbank_ci
+
     steps:
       - name: Checkout platform
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -31,6 +52,12 @@ jobs:
 
       - name: Reject high and critical dependency advisories
         run: pnpm audit:security
+
+      # Deliberately `migrate`, not `push`: push diffs schema.ts straight onto
+      # the database and would hide a migration chain that no longer builds the
+      # schema. This is the command a deployment runs.
+      - name: Migrate a clean database
+        run: pnpm db:migrate
 
       - name: Verify TypeScript
         run: pnpm check

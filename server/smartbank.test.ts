@@ -1,6 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { appRouter, buildFallbackChatMessages, resolveTenantScope } from "./routers";
 import { DEACTIVATED_ERR_MSG } from "./_core/trpc";
+
+// A database is optional locally so the suite stays runnable. CI provisions
+// MySQL, and the guard in the "test environment" block makes sure the
+// database-backed cases are never quietly skipped there.
+const hasDatabase = Boolean(process.env.DATABASE_URL);
 import type { TrpcContext } from "./_core/context";
 import { afterEach, beforeEach } from "vitest";
 import { customerByIdQuery, getDb, setAiDecisionAuditWriterForTesting } from "./db";
@@ -733,4 +738,13 @@ describe("customer lookup by id", () => {
       }
     },
   );
+});
+
+// ─── Test environment ─────────────────────────────────────────────────────────
+describe("test environment", () => {
+  it("CI provides a database, so database-backed cases are never skipped there", () => {
+    // Without this, a MySQL service that failed to start would silently turn
+    // every database test into an early return and still report green.
+    if (process.env.CI) expect(hasDatabase).toBe(true);
+  });
 });
