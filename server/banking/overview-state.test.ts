@@ -355,3 +355,78 @@ describe("overview aggregate read counts", () => {
     });
   });
 });
+
+describe("exact back-office amounts", () => {
+  it("formats DECIMAL text exactly where a float would alter it", () => {
+    // A NIP-scale annual total: Number() turns 37 kobo into 40.
+    expect(formatOverviewMoney("1072000000000000.37", "NGN")).toBe(
+      `${naira}1,072,000,000,000,000.37`
+    );
+    expect(formatOverviewMoney("9007199254740993.01", "NGN")).toBe(
+      `${naira}9,007,199,254,740,993.01`
+    );
+    expect(formatOverviewMoney(BigInt("9007199254740993"), "USD")).toBe(
+      "US$9,007,199,254,740,993.00"
+    );
+    expect(formatOverviewNumber("12345678901234567891")).toBe(
+      "12,345,678,901,234,567,891"
+    );
+    expect(formatOverviewNumber(BigInt(2) ** BigInt(64))).toBe(
+      "18,446,744,073,709,551,616"
+    );
+  });
+
+  it("keeps an exact amount when its currency is unknown", () => {
+    expect(formatOverviewMoney("1072000000000000.37", "ZZZ")).toBe(
+      "1,072,000,000,000,000.37 (units unknown)"
+    );
+  });
+
+  it("rounds half away from zero and drops the sign of a zero result", () => {
+    expect(formatOverviewMoney("0.005", "NGN")).toBe(`${naira}0.01`);
+    expect(formatOverviewMoney("-0.005", "NGN")).toBe(`-${naira}0.01`);
+    expect(formatOverviewMoney("-0.004", "NGN")).toBe(`${naira}0.00`);
+    expect(formatOverviewMoney("-0.40", "NGN")).toBe(`-${naira}0.40`);
+    expect(formatOverviewMoney("-1234.5", "NGN")).toBe(`-${naira}1,234.50`);
+    expect(formatOverviewNumber("2.0005")).toBe("2.001");
+    expect(formatOverviewNumber("-2.50")).toBe("-2.5");
+  });
+
+  it("matches Intl for every two-decimal amount near the kobo boundaries", () => {
+    const intl = new Intl.NumberFormat("en-NG", {
+      style: "currency",
+      currency: "NGN",
+    });
+    for (let kobo = -100_500; kobo <= 100_500; kobo += 37) {
+      const sign = kobo < 0 ? "-" : "";
+      const magnitude = Math.abs(kobo);
+      const text = `${sign}${Math.floor(magnitude / 100)}.${String(magnitude % 100).padStart(2, "0")}`;
+      expect(formatOverviewMoney(text, "NGN")).toBe(intl.format(kobo / 100));
+    }
+  });
+
+  it("uses each currency's own minor units", () => {
+    expect(formatOverviewMoney("12345.5", "JPY")).toBe("JP¥12,346");
+    // Intl separates the code with a no-break space.
+    expect(formatOverviewMoney("12.3456", "KWD")).toBe("KWD\u00a012.346");
+    expect(formatOverviewMoney(12.3456, "KWD")).toBe("KWD\u00a012.346");
+  });
+
+  it.each(["0x10", "1e3", "Infinity", "12.", ".5", "1_000", "₦100", "1,000"])(
+    "does not read %s as an amount",
+    text => {
+      expect(formatOverviewMoney(text, "NGN")).toBe(dash);
+      expect(formatOverviewNumber(text)).toBe(dash);
+    }
+  );
+
+  it("accepts surrounding whitespace and an explicit plus sign", () => {
+    expect(formatOverviewMoney(" 12.50 ", "NGN")).toBe(`${naira}12.50`);
+    expect(formatOverviewMoney("+12.50", "NGN")).toBe(`${naira}12.50`);
+  });
+
+  it("rejects implausibly long text instead of parsing it", () => {
+    expect(formatOverviewMoney("9".repeat(81), "NGN")).toBe(dash);
+    expect(formatOverviewMoney("9".repeat(65), "NGN")).toContain(naira);
+  });
+});
