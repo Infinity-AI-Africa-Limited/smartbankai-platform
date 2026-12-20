@@ -189,6 +189,44 @@ export function insight(type: InsightCard["type"]): InsightCard {
     nextAction: "Try “Send ₦25,000 to Ada” or use the standard transfer form.",
   };
 }
+/** Shifts a decimal amount by 10^zeros exactly. Money never passes through floating point. */
+function scaleDecimal(amount: string, zeros: number): string {
+  const [whole, fraction = ""] = amount.split(".");
+  return `${whole}${fraction.padEnd(zeros, "0")}`;
+}
+
+const AMOUNT_TOKEN =
+  /(₦|\bNGN\s*|\bnaira\s+)?(\d[\d,]*(?:\.\d+)?)(\s*(?:k|m|thousand|million)\b)?(\s*(?:naira|NGN)\b)?/gi;
+
+/**
+ * The amount a message most plausibly states, as a plain decimal string, or ""
+ * when it is unclear - an empty field makes the customer enter it, which is
+ * safer than pre-filling a guess. A currency-marked figure (₦25,000, 5000
+ * naira) wins over a bare one. A bare run of ten or more digits is treated as
+ * an account or phone number, never as money: NUBAN account numbers are
+ * exactly ten digits, and reading one as an amount pre-filled ₦123,456,789.
+ * A figure with more than two decimal places is ambiguous and is skipped
+ * rather than half-read.
+ */
+export function parseTransferAmount(text: string): string {
+  let bare = "";
+  for (const m of Array.from(text.matchAll(AMOUNT_TOKEN))) {
+    const [, prefix, figure, multiplier, suffix] = m;
+    const digits = figure.replace(/,/g, "").replace(/\.$/, "");
+    const [whole, fraction = ""] = digits.split(".");
+    if (!whole || fraction.length > 2) continue;
+    const word = multiplier?.trim().toLowerCase();
+    const zeros = word === "k" || word === "thousand" ? 3 : word === "m" || word === "million" ? 6 : 0;
+    const marked = Boolean(prefix || suffix);
+    if (!marked && !zeros && whole.length >= 10) continue;
+    const scaled = zeros ? scaleDecimal(digits, zeros) : digits;
+    const amount = scaled.replace(/^0+(?=\d)/, "");
+    if (marked) return amount;
+    if (!bare) bare = amount;
+  }
+  return bare;
+}
+
 /** Bounded task router. It proposes only; it has no verifier, executor or core API handle. */
 export function routeIntent(message: string): IntentResult {
   const text = message.trim();
@@ -234,22 +272,21 @@ export function routeIntent(message: string): IntentResult {
     /\b(send|transfer|pay)\b/i.test(text) &&
     !/\b(bill|bills|electricity|airtime|subscription)\b/i.test(text)
   ) {
-    const amountMatch = text.match(
-      /(?:₦|NGN\s*|naira\s*)?([0-9][0-9,]*(?:\.[0-9]{1,2})?)(\s*[km])?\b/i
-    );
-    let amount = amountMatch?.[1]?.replace(/,/g, "") ?? "";
-    if (amount && amountMatch?.[2]) {
-      const suffix = amountMatch[2].trim().toLowerCase();
-      const multiplier = suffix === "k" ? 1000 : 1000000;
-      amount = String(Number(amount) * multiplier);
-    }
+    const amount = parseTransferAmount(text);
     const recipient =
       text
         .match(
           /\bto\s+(.+?)(?=\s+for\b|\s+on\b|\s+tomorrow\b|\s+today\b|[.!?]|$)/i
         )?.[1]
         ?.trim() ?? "";
-    const beneficiaryQuery = recipient.replace(/\s+(?:now|please)$/i, "");
+    // A stated figure and trailing courtesy words are not part of a name:
+    // "to Ada ₦5,000" and "to Ada now please" both mean Ada.
+    const beneficiaryQuery = recipient
+      .replace(AMOUNT_TOKEN, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/(?:\s+(?:now|please|thanks|thank you))+$/i, "")
+      .trim();
     const narration =
       text
         .match(/\bfor\s+(.+?)(?=\s+on\b|\s+tomorrow\b|$)/i)?.[1]
