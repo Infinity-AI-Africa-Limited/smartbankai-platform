@@ -27,7 +27,7 @@ SmartBank AI is architected to scale from a single-tenant pilot deployment to a 
 
 ### Indexing Strategy (Implemented)
 
-Scale indexes are declared in `drizzle/schema.ts` and created by migration `drizzle/0005_scale_indexes.sql`, so every database built with `pnpm db:migrate` has them and CI verifies them against MySQL. 35 indexes across 12 tables:
+Scale indexes are declared in `drizzle/schema.ts` and created by migrations `drizzle/0005_scale_indexes.sql` (35 indexes) and `drizzle/0006_list_order_indexes.sql` (8 list-read indexes), so every database built with `pnpm db:migrate` has them and CI verifies them against MySQL. 43 indexes across 14 tables:
 
 **transactions**
 - `idx_txn_tenant_created` — `(tenantId, createdAt)`
@@ -38,6 +38,7 @@ Scale indexes are declared in `drizzle/schema.ts` and created by migration `driz
 - `idx_txn_risk_score` — `(tenantId, riskScore, createdAt)`
 
 **customers**
+- `idx_cust_tenant_created` — `(tenantId, createdAt)`
 - `idx_cust_tenant_active` — `(tenantId, isActive, createdAt)`
 - `idx_cust_segment` — `(tenantId, segment, isActive)`
 - `idx_cust_risk` — `(tenantId, riskRating, isActive)`
@@ -48,21 +49,25 @@ Scale indexes are declared in `drizzle/schema.ts` and created by migration `driz
 - `idx_cust_account` — `(accountNumber)`
 
 **agent_events**
+- `idx_ae_tenant_created` — `(tenantId, createdAt)`
 - `idx_ae_tenant_agent` — `(tenantId, agentName, createdAt)`
 - `idx_ae_status` — `(tenantId, status, createdAt)`
 - `idx_ae_entity` — `(tenantId, entityType, entityId)`
 
 **channel_sessions**
+- `idx_cs_tenant_started` — `(tenantId, startedAt)`
 - `idx_cs_tenant_channel` — `(tenantId, channel, startedAt)`
 - `idx_cs_customer` — `(tenantId, customerId, startedAt)`
 - `idx_cs_status` — `(tenantId, status, startedAt)`
 
 **aml_alerts**
+- `idx_aml_tenant_created` — `(tenantId, createdAt)`
 - `idx_aml_tenant_status` — `(tenantId, status, createdAt)`
 - `idx_aml_severity` — `(tenantId, severity, status)`
 - `idx_aml_customer` — `(tenantId, customerId)`
 
 **credit_applications**
+- `idx_ca_tenant_created` — `(tenantId, createdAt)`
 - `idx_ca_tenant_status` — `(tenantId, status, createdAt)`
 - `idx_ca_customer` — `(tenantId, customerId)`
 
@@ -83,14 +88,25 @@ Scale indexes are declared in `drizzle/schema.ts` and created by migration `driz
 - `idx_chat_tenant` — `(tenantId, createdAt)`
 
 **compliance_reports**
+- `idx_cr_tenant_created` — `(tenantId, createdAt)`
 - `idx_cr_tenant_status` — `(tenantId, status, createdAt)`
+
+**users**
+- `idx_users_tenant_created` — `(tenantId, createdAt)`
+
+**data_sources**
+- `idx_ds_tenant_created` — `(tenantId, createdAt)`
 
 **tenant_agents**
 - `idx_ta_tenant` — `(tenantId, isEnabled)`
 
-Each index leads with `tenantId` where the query is tenant-scoped. Columns are ascending: drizzle cannot declare descending key parts for MySQL, and none is needed, because every read orders in one direction (`ORDER BY createdAt DESC`) after equality filters, which MySQL 8 serves with a backward index scan and no filesort. A descending key part only matters for mixed-direction ordering, which no query uses.
+An index returns rows already in the requested order only when every key column before the order column is fixed by an equality filter. So each tenant list read (`WHERE tenantId = ? ORDER BY createdAt DESC`) has its own `(tenantId, createdAt)` index: `(tenantId, status, createdAt)` serves only reads that also filter by `status`, and would otherwise leave MySQL sorting every row the tenant has on each page load. `server/query-indexes.test.ts` reads every ordered query in `server/db.ts` and fails CI when a scoped read, with or without its optional filters, has no serving index.
 
-History: these were previously applied out-of-band by `scripts/add-scale-indexes.mjs`, now removed. It used `CREATE INDEX IF NOT EXISTS`, which MySQL 8 rejects as a syntax error, and caught every error other than a duplicate name, so on MySQL it created no indexes and still exited successfully. Its `idx_txn_ref` was also dropped here as redundant: it duplicated the unique index on `transactions.transactionRef`.
+Key columns are ascending: drizzle cannot declare descending key parts for MySQL, and none is needed, because each read orders by one column in one direction, which MySQL 8 serves with a backward index scan. A descending key part only matters for mixed-direction ordering, which no query uses.
+
+Known gap: the platform-owner reads that list across all tenants (`getAll…ForPlatform`, `getLatestAgentMetrics`) have no equality filter, so they still scan and sort the whole table. They are owner-only and limited; add a `(createdAt)` index to a table if its cross-tenant view becomes hot.
+
+History: these were previously applied out-of-band by `scripts/add-scale-indexes.mjs`, now removed. It used `CREATE INDEX IF NOT EXISTS`, which MySQL 8 rejects as a syntax error, and caught every error other than a duplicate name, so on MySQL it created no indexes and still exited successfully. Its `idx_txn_ref` was also dropped here as redundant: it duplicated the unique index on `transactions.transactionRef`. The script also lacked the eight list-read indexes that migration 0006 adds: its status-, segment- and channel-led indexes could not serve the unfiltered tenant lists.
 
 ### Connection Pooling (Implemented)
 

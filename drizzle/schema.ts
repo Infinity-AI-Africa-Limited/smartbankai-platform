@@ -29,7 +29,10 @@ export const users = mysqlTable("users", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
-});
+}, (table) => [
+  // Serves the tenant list read: WHERE tenantId = ? ORDER BY createdAt DESC.
+  index("idx_users_tenant_created").on(table.tenantId, table.createdAt),
+]);
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
@@ -136,6 +139,8 @@ export const customers = mysqlTable("customers", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (table) => [
+  // Serves the tenant list read: WHERE tenantId = ? ORDER BY createdAt DESC.
+  index("idx_cust_tenant_created").on(table.tenantId, table.createdAt),
   index("idx_cust_tenant_active").on(table.tenantId, table.isActive, table.createdAt),
   index("idx_cust_segment").on(table.tenantId, table.segment, table.isActive),
   index("idx_cust_risk").on(table.tenantId, table.riskRating, table.isActive),
@@ -204,6 +209,8 @@ export const channelSessions = mysqlTable("channel_sessions", {
   startedAt: timestamp("startedAt").defaultNow().notNull(),
   endedAt: timestamp("endedAt"),
 }, (table) => [
+  // Serves the tenant list read: WHERE tenantId = ? ORDER BY startedAt DESC.
+  index("idx_cs_tenant_started").on(table.tenantId, table.startedAt),
   index("idx_cs_tenant_channel").on(table.tenantId, table.channel, table.startedAt),
   index("idx_cs_customer").on(table.tenantId, table.customerId, table.startedAt),
   index("idx_cs_status").on(table.tenantId, table.status, table.startedAt),
@@ -225,6 +232,8 @@ export const agentEvents = mysqlTable("agent_events", {
   status: mysqlEnum("status", ["success", "failed", "timeout"]).default("success"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, (table) => [
+  // Serves the tenant list read: WHERE tenantId = ? ORDER BY createdAt DESC.
+  index("idx_ae_tenant_created").on(table.tenantId, table.createdAt),
   index("idx_ae_tenant_agent").on(table.tenantId, table.agentName, table.createdAt),
   index("idx_ae_status").on(table.tenantId, table.status, table.createdAt),
   index("idx_ae_entity").on(table.tenantId, table.entityType, table.entityId),
@@ -254,6 +263,8 @@ export const creditApplications = mysqlTable("credit_applications", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, (table) => [
+  // Serves the tenant list read: WHERE tenantId = ? ORDER BY createdAt DESC.
+  index("idx_ca_tenant_created").on(table.tenantId, table.createdAt),
   index("idx_ca_tenant_status").on(table.tenantId, table.status, table.createdAt),
   index("idx_ca_customer").on(table.tenantId, table.customerId),
 ]);
@@ -271,6 +282,8 @@ export const complianceReports = mysqlTable("compliance_reports", {
   fileUrl: text("fileUrl"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 }, (table) => [
+  // Serves the tenant list read: WHERE tenantId = ? ORDER BY createdAt DESC.
+  index("idx_cr_tenant_created").on(table.tenantId, table.createdAt),
   index("idx_cr_tenant_status").on(table.tenantId, table.status, table.createdAt),
 ]);
 
@@ -290,6 +303,8 @@ export const amlAlerts = mysqlTable("aml_alerts", {
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   resolvedAt: timestamp("resolvedAt"),
 }, (table) => [
+  // Serves the tenant list read: WHERE tenantId = ? ORDER BY createdAt DESC.
+  index("idx_aml_tenant_created").on(table.tenantId, table.createdAt),
   index("idx_aml_tenant_status").on(table.tenantId, table.status, table.createdAt),
   index("idx_aml_severity").on(table.tenantId, table.severity, table.status),
   index("idx_aml_customer").on(table.tenantId, table.customerId),
@@ -395,7 +410,10 @@ export const dataSources = mysqlTable("data_sources", {
   config: json("config"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+}, (table) => [
+  // Serves the tenant list read: WHERE tenantId = ? ORDER BY createdAt DESC.
+  index("idx_ds_tenant_created").on(table.tenantId, table.createdAt),
+]);
 
 export type DataSource = typeof dataSources.$inferSelect;
 
