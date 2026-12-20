@@ -706,8 +706,10 @@ Current date: ${new Date().toLocaleDateString("en-NG", { timeZone: "Africa/Lagos
       .query(async ({ input, ctx }) => {
         return getCustomers(requireTenant(ctx.tenantScope), input.limit ?? 50, input.offset ?? 0);
       }),
+    // tenantId is required, as on every sibling: an optional tenant here let a
+    // caller that omitted it type-check and then fail at runtime for platform staff.
     byId: tenantProcedure
-      .input(z.object({ id: z.number(), tenantId: z.number().optional() }))
+      .input(z.object({ id: z.number(), tenantId: z.number() }))
       .query(async ({ input, ctx }) => getCustomerById(input.id, requireTenant(ctx.tenantScope))),
     stats: tenantProcedure
       .input(z.object({ tenantId: z.number() }))

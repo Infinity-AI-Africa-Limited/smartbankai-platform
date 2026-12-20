@@ -20,7 +20,7 @@ export default function TenantCustomerDetail() {
   const customerId = params?.id ? parseInt(params.id) : 0;
 
   const { data: customer, isLoading } = trpc.tenantCustomers.byId.useQuery(
-    { id: customerId },
+    { id: customerId, tenantId: DEMO_TENANT_ID },
     { enabled: !!customerId }
   );
 

@@ -352,14 +352,27 @@ export async function getCustomers(tenantId: number, limit = 50, offset = 0) {
   return db.select().from(customers).where(eq(customers.tenantId, tenantId)).orderBy(desc(customers.createdAt)).limit(limit).offset(offset);
 }
 
-export async function getCustomerById(id: number, tenantId: number) {
-  const db = await getDb();
-  if (!db) return undefined;
-  const result = await db
+/**
+ * The tenant predicate is what stops a customer being fetched by id from
+ * another bank. Exported so tests can assert it in the generated SQL; CI has no
+ * database, so a behavioural test alone would be skipped there.
+ */
+export function customerByIdQuery(
+  db: NonNullable<Awaited<ReturnType<typeof getDb>>>,
+  id: number,
+  tenantId: number,
+) {
+  return db
     .select()
     .from(customers)
     .where(and(eq(customers.id, id), eq(customers.tenantId, tenantId)))
     .limit(1);
+}
+
+export async function getCustomerById(id: number, tenantId: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await customerByIdQuery(db, id, tenantId);
   return result[0];
 }
 

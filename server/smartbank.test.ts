@@ -3,7 +3,8 @@ import { appRouter, buildFallbackChatMessages, resolveTenantScope } from "./rout
 import { DEACTIVATED_ERR_MSG } from "./_core/trpc";
 import type { TrpcContext } from "./_core/context";
 import { afterEach, beforeEach } from "vitest";
-import { getDb, setAiDecisionAuditWriterForTesting } from "./db";
+import { customerByIdQuery, getDb, setAiDecisionAuditWriterForTesting } from "./db";
+import { drizzle } from "drizzle-orm/mysql2";
 import { MlGateway, setMlGatewayForTesting } from "./mlGateway";
 import { randomUUID } from "node:crypto";
 
@@ -679,4 +680,57 @@ describe("deactivated accounts", () => {
     const me = await caller.auth.me();
     expect(me?.isActive).toBe(false);
   });
+});
+
+// ─── Customer lookup by id ────────────────────────────────────────────────────
+// The router refuses a mismatched tenant before the query runs, so router tests
+// alone never reach the database predicate. These pin the predicate itself.
+describe("customer lookup by id", () => {
+  it("binds the lookup to the caller's tenant in the generated SQL", () => {
+    // toSQL() builds the statement without connecting, so this runs without a database.
+    const db = drizzle("mysql://unused:unused@127.0.0.1:1/unused");
+    const { sql, params } = customerByIdQuery(db, 5, 7).toSQL();
+    expect(sql).toMatch(/`customers`\.`id` = \?/);
+    expect(sql).toMatch(/`customers`\.`tenantId` = \?/);
+    expect(params).toEqual(expect.arrayContaining([5, 7]));
+  });
+
+  it("lets platform staff open a customer within a named tenant", async () => {
+    // The detail page used to omit the tenant, so this threw BAD_REQUEST for
+    // platform staff and an existing customer showed as "not found".
+    const caller = appRouter.createCaller(makeCtx("platform_owner", null));
+    await caller.tenantCustomers.byId({ id: 1, tenantId: 9 });
+  });
+
+  it.skipIf(!process.env.DATABASE_URL)(
+    "returns nothing for another tenant's customer requested by id alone",
+    async () => {
+      const db = await getDb();
+      const { customers } = await import("../drizzle/schema");
+      const { inArray } = await import("drizzle-orm");
+      const stamp = Date.now();
+      const rows = [1001, 1002].map((tenantId) => ({
+        tenantId,
+        customerId: `isolation-${tenantId}-${stamp}`,
+        firstName: "Isolation",
+        lastName: `Tenant ${tenantId}`,
+        accountNumber: `${tenantId}${String(stamp).slice(-6)}`,
+      }));
+      await db!.insert(customers).values(rows);
+      const inserted = await db!
+        .select({ id: customers.id, tenantId: customers.tenantId })
+        .from(customers)
+        .where(inArray(customers.customerId, rows.map((r) => r.customerId)));
+      const other = inserted.find((r) => r.tenantId === 1002)!;
+      const own = inserted.find((r) => r.tenantId === 1001)!;
+      try {
+        // A tenant 1001 user asks for tenant 1002's customer by id, naming only their own tenant.
+        const caller = appRouter.createCaller(makeCtx("tenant_admin", 1001));
+        await expect(caller.tenantCustomers.byId({ id: other.id, tenantId: 1001 })).resolves.toBeUndefined();
+        await expect(caller.tenantCustomers.byId({ id: own.id, tenantId: 1001 })).resolves.toMatchObject({ id: own.id });
+      } finally {
+        await db!.delete(customers).where(inArray(customers.id, inserted.map((r) => r.id)));
+      }
+    },
+  );
 });
