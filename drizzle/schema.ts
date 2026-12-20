@@ -82,7 +82,9 @@ export const tenantAgents = mysqlTable("tenant_agents", {
   lastUpdatedBy: int("lastUpdatedBy"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+}, (table) => [
+  index("idx_ta_tenant").on(table.tenantId, table.isEnabled),
+]);
 
 export type TenantAgent = typeof tenantAgents.$inferSelect;
 
@@ -97,7 +99,10 @@ export const agentMetrics = mysqlTable("agent_metrics", {
   requestsPerMin: int("requestsPerMin").default(0),
   errorRate: decimal("errorRate", { precision: 5, scale: 4 }).default("0.0000"),
   recordedAt: timestamp("recordedAt").defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_am_agent_time").on(table.agentName, table.recordedAt),
+  index("idx_am_tenant_time").on(table.tenantId, table.recordedAt),
+]);
 
 export type AgentMetric = typeof agentMetrics.$inferSelect;
 
@@ -130,7 +135,16 @@ export const customers = mysqlTable("customers", {
   lastLoginAt: timestamp("lastLoginAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+}, (table) => [
+  index("idx_cust_tenant_active").on(table.tenantId, table.isActive, table.createdAt),
+  index("idx_cust_segment").on(table.tenantId, table.segment, table.isActive),
+  index("idx_cust_risk").on(table.tenantId, table.riskRating, table.isActive),
+  index("idx_cust_kyc").on(table.tenantId, table.kycLevel, table.isActive),
+  index("idx_cust_state").on(table.tenantId, table.state),
+  index("idx_cust_credit_score").on(table.tenantId, table.creditScore),
+  index("idx_cust_bvn").on(table.bvn),
+  index("idx_cust_account").on(table.accountNumber),
+]);
 
 export type Customer = typeof customers.$inferSelect;
 export type InsertCustomer = typeof customers.$inferInsert;
@@ -159,7 +173,14 @@ export const transactions = mysqlTable("transactions", {
   agentProcessed: boolean("agentProcessed").default(false),
   processingTimeMs: int("processingTimeMs").default(0),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_txn_tenant_created").on(table.tenantId, table.createdAt),
+  index("idx_txn_fraud_status").on(table.tenantId, table.fraudStatus, table.createdAt),
+  index("idx_txn_customer").on(table.tenantId, table.customerId, table.createdAt),
+  index("idx_txn_channel").on(table.tenantId, table.channel, table.createdAt),
+  index("idx_txn_status").on(table.tenantId, table.status, table.createdAt),
+  index("idx_txn_risk_score").on(table.tenantId, table.riskScore, table.createdAt),
+]);
 
 export type Transaction = typeof transactions.$inferSelect;
 export type InsertTransaction = typeof transactions.$inferInsert;
@@ -182,7 +203,11 @@ export const channelSessions = mysqlTable("channel_sessions", {
   status: mysqlEnum("status", ["active", "completed", "expired", "terminated"]).default("completed"),
   startedAt: timestamp("startedAt").defaultNow().notNull(),
   endedAt: timestamp("endedAt"),
-});
+}, (table) => [
+  index("idx_cs_tenant_channel").on(table.tenantId, table.channel, table.startedAt),
+  index("idx_cs_customer").on(table.tenantId, table.customerId, table.startedAt),
+  index("idx_cs_status").on(table.tenantId, table.status, table.startedAt),
+]);
 
 export type ChannelSession = typeof channelSessions.$inferSelect;
 
@@ -199,7 +224,11 @@ export const agentEvents = mysqlTable("agent_events", {
   processingTimeMs: int("processingTimeMs").default(0),
   status: mysqlEnum("status", ["success", "failed", "timeout"]).default("success"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_ae_tenant_agent").on(table.tenantId, table.agentName, table.createdAt),
+  index("idx_ae_status").on(table.tenantId, table.status, table.createdAt),
+  index("idx_ae_entity").on(table.tenantId, table.entityType, table.entityId),
+]);
 
 export type AgentEvent = typeof agentEvents.$inferSelect;
 
@@ -224,7 +253,10 @@ export const creditApplications = mysqlTable("credit_applications", {
   declineReason: text("declineReason"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-});
+}, (table) => [
+  index("idx_ca_tenant_status").on(table.tenantId, table.status, table.createdAt),
+  index("idx_ca_customer").on(table.tenantId, table.customerId),
+]);
 
 export type CreditApplication = typeof creditApplications.$inferSelect;
 
@@ -238,7 +270,9 @@ export const complianceReports = mysqlTable("compliance_reports", {
   generatedBy: int("generatedBy"),
   fileUrl: text("fileUrl"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_cr_tenant_status").on(table.tenantId, table.status, table.createdAt),
+]);
 
 export type ComplianceReport = typeof complianceReports.$inferSelect;
 
@@ -255,7 +289,11 @@ export const amlAlerts = mysqlTable("aml_alerts", {
   assignedTo: int("assignedTo"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   resolvedAt: timestamp("resolvedAt"),
-});
+}, (table) => [
+  index("idx_aml_tenant_status").on(table.tenantId, table.status, table.createdAt),
+  index("idx_aml_severity").on(table.tenantId, table.severity, table.status),
+  index("idx_aml_customer").on(table.tenantId, table.customerId),
+]);
 
 export type AmlAlert = typeof amlAlerts.$inferSelect;
 
@@ -270,7 +308,11 @@ export const auditLogs = mysqlTable("audit_logs", {
   details: json("details"),
   ipAddress: varchar("ipAddress", { length: 50 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_audit_tenant").on(table.tenantId, table.createdAt),
+  index("idx_audit_user").on(table.userId, table.createdAt),
+  index("idx_audit_resource").on(table.tenantId, table.resource, table.resourceId),
+]);
 
 export type AuditLog = typeof auditLogs.$inferSelect;
 
@@ -318,7 +360,9 @@ export const billingRecords = mysqlTable("billing_records", {
   dueDate: timestamp("dueDate"),
   paidAt: timestamp("paidAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_billing_tenant").on(table.tenantId, table.createdAt),
+]);
 
 export type BillingRecord = typeof billingRecords.$inferSelect;
 
@@ -330,7 +374,10 @@ export const chatMessages = mysqlTable("chat_messages", {
   role: mysqlEnum("role", ["user", "assistant", "system"]).notNull(),
   content: text("content").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-});
+}, (table) => [
+  index("idx_chat_user").on(table.userId, table.createdAt),
+  index("idx_chat_tenant").on(table.tenantId, table.createdAt),
+]);
 
 export type ChatMessage = typeof chatMessages.$inferSelect;
 
