@@ -44,7 +44,7 @@ The original laptop hardening branch `fix/ml-contract-aml-alignment` is preserve
 
 Bank launch still requires bank-owned identity and mandate directories, current balances and recipient-name enquiry, fee/limit policy, enrolled transaction-signature verification, authoritative payment status and reconciliation, support routing, witnessed audit delivery, private infrastructure, supported-device/accessibility testing and bank UAT. Connecting a model is not a substitute for these controls.
 
-Implementation and measured validation results will be recorded in the accompanying engineering handoff after the checks complete. Work is reviewed through separate customer and back-office PRs; neither main branch is merged by Manus.
+The combined UX candidate passed application TypeScript, 962 tests and production builds. Actual browser checks passed at desktop, 390-pixel and 320-pixel widths, including draft-first requests, pending/late-response guards, offline no-replay behavior, balance privacy and mobile navigation focus. The accompanying engineering handoff separates these synthetic-transport UI checks from SQL and bank-integration tests that still must run. Work is reviewed through separate customer and back-office PRs; neither main branch is merged by Manus.
 
 ## References
 
