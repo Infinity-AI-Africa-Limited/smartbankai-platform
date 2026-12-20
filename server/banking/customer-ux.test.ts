@@ -20,10 +20,18 @@ import {
   type Bootstrap,
 } from "../../client/src/components/banking/TaskCards";
 import { ConnectionNotice } from "../../client/src/components/banking/ConnectionNotice";
+import { BankShell } from "../../client/src/components/banking/BankShell";
+import CustomerBanking from "../../client/src/pages/CustomerBanking";
 import type { Beneficiary, IntentResult } from "../../shared/banking";
 
 const mocks = vi.hoisted(() => ({
   online: true,
+  user: { id: 17 } as { id: number } | null,
+  bootstrap: {
+    data: undefined as { notice: string } | undefined,
+    error: null as object | null,
+  },
+  bootstrapHook: vi.fn(),
   intent: {
     isPending: false,
     error: null as { message: string; data?: { code: string } } | null,
@@ -52,10 +60,15 @@ vi.mock("react", async importOriginal => {
 vi.mock("@/lib/trpc", () => ({
   trpc: {
     banking: {
+      bootstrap: { useQuery: mocks.bootstrapHook },
       intent: { useMutation: mocks.intentHook },
       prepare: { useMutation: mocks.prepareHook },
     },
   },
+}));
+
+vi.mock("@/_core/hooks/useAuth", () => ({
+  useAuth: () => ({ user: mocks.user }),
 }));
 
 vi.mock("@/hooks/useBrowserOnline", () => ({
@@ -71,6 +84,10 @@ beforeEach(() => {
   // Node Vitest transforms the product's JSX with the classic React runtime.
   vi.stubGlobal("React", React);
   mocks.online = true;
+  mocks.user = { id: 17 };
+  mocks.bootstrap.data = undefined;
+  mocks.bootstrap.error = null;
+  mocks.bootstrapHook.mockReset().mockReturnValue(mocks.bootstrap);
   mocks.intent.isPending = false;
   mocks.intent.error = null;
   mocks.prepare.isPending = false;
@@ -240,6 +257,45 @@ const suggestions = [
   "Explain my spending",
   "Bills due this week",
 ];
+
+describe("customer workspace principal boundary", () => {
+  it("preserves the shell above keyed content when logout clears and restores the cached user", () => {
+    // A failed logout can clear auth.me before its refetch finds the same user.
+    // React must reconcile the same unkeyed shell throughout, never its keyed child.
+    const principals = [{ id: 17 }, null, { id: 17 }, { id: 24 }];
+    let workspaceType: Element["type"] | undefined;
+    for (const user of principals) {
+      mocks.user = user;
+      const shell = CustomerBanking() as Element;
+      expect(shell.type).toBe(BankShell);
+      expect(shell.key).toBeNull();
+      const workspace = Children.only(shell.props.children) as Element;
+      expect(typeof workspace.type).toBe("function");
+      expect(workspace.type).not.toBe(BankShell);
+      workspaceType ??= workspace.type;
+      expect(workspace.type).toBe(workspaceType);
+      expect(workspace.key).toBe(String(user?.id ?? "signed-out"));
+      expect(workspace.props.bootstrap).toBe(mocks.bootstrap);
+      expect(mocks.bootstrapHook).toHaveBeenLastCalledWith(undefined, {
+        enabled: !!user,
+        retry: false,
+        refetchOnReconnect: false,
+      });
+    }
+  });
+
+  it("keeps the bootstrap notice and read-error fallback on the stable shell", () => {
+    mocks.bootstrap.data = { notice: "Sample workspace" };
+    expect(CustomerBanking().props.notice).toBe("Sample workspace");
+    mocks.bootstrap.data = undefined;
+    mocks.bootstrap.error = {};
+    expect(CustomerBanking().props.notice).toBe(
+      "Workspace status unavailable · refresh to check; live bank status is unverified."
+    );
+    mocks.bootstrap.error = null;
+    expect(CustomerBanking().props.notice).toBeUndefined();
+  });
+});
 
 describe("customer AskComposer callbacks", () => {
   it.each(suggestions)(
