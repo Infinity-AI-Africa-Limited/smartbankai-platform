@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { appRouter, buildFallbackChatMessages, resolveTenantScope } from "./routers";
+import { DEACTIVATED_ERR_MSG } from "./_core/trpc";
 import type { TrpcContext } from "./_core/context";
 import { afterEach, beforeEach } from "vitest";
 import { getDb, setAiDecisionAuditWriterForTesting } from "./db";
@@ -26,6 +27,7 @@ function makeCtx(
       loginMethod: "manus",
       role,
       tenantId,
+      isActive: true,
       createdAt: new Date(),
       updatedAt: new Date(),
       lastSignedIn: new Date(),
@@ -628,5 +630,53 @@ describe("tenant isolation", () => {
         }),
       ).rejects.toThrow(/Cross-tenant/);
     });
+  });
+});
+
+// ─── Account deactivation ─────────────────────────────────────────────────────
+// Sessions last a year. Deactivating an account must revoke access on the next
+// request rather than when the cookie eventually expires.
+describe("deactivated accounts", () => {
+  function deactivated(role: "platform_owner" | "tenant_admin" | "analyst" | "user" | "admin", tenantId: number | null = 7) {
+    const ctx = makeCtx(role, tenantId);
+    return { ...ctx, user: { ...ctx.user!, isActive: false } };
+  }
+
+  it("cannot read customer records, including BVN and NIN", async () => {
+    const caller = appRouter.createCaller(deactivated("tenant_admin"));
+    await expect(caller.tenantCustomers.list({ tenantId: 7 })).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("cannot read the audit trail", async () => {
+    const caller = appRouter.createCaller(deactivated("tenant_admin"));
+    await expect(caller.compliance.auditLogs({ tenantId: 7 })).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("cannot request an AI advisory", async () => {
+    const caller = appRouter.createCaller(deactivated("tenant_admin"));
+    await expect(
+      caller.fraud.assess({
+        tenantId: 7,
+        payload: { transaction_id: "t-1", amount_ngn: 1000, channel: "mobile", hour_of_day: 9, day_of_week: 1 },
+      }),
+    ).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("loses platform-owner powers too", async () => {
+    const caller = appRouter.createCaller(deactivated("platform_owner", null));
+    await expect(caller.tenants.list()).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("fails closed when the record does not say the account is active", async () => {
+    const ctx = makeCtx("tenant_admin", 7);
+    const { isActive: _omitted, ...withoutFlag } = ctx.user!;
+    const caller = appRouter.createCaller({ ...ctx, user: withoutFlag as typeof ctx.user });
+    await expect(caller.tenantCustomers.list({ tenantId: 7 })).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("can still learn who it is, so the interface can explain the refusal", async () => {
+    const caller = appRouter.createCaller(deactivated("tenant_admin"));
+    const me = await caller.auth.me();
+    expect(me?.isActive).toBe(false);
   });
 });
