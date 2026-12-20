@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
   ArrowRight,
@@ -15,8 +15,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { formatMoney, type IntentResult } from "@shared/banking";
+import { type IntentResult } from "@shared/banking";
 import { BankShell } from "@/components/banking/BankShell";
+import { displayNgn } from "@shared/activity-summary";
 import {
   AskComposer,
   ErrorNotice,
@@ -42,11 +43,20 @@ import {
   spendingRefinementSummary,
 } from "@shared/spending-refinement";
 
-function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
-  const [visible, setVisible] = useState(true);
+function AccountPanel({
+  data,
+  prefix,
+  visible,
+  toggleVisible,
+}: {
+  data: Bootstrap;
+  prefix: string;
+  visible: boolean;
+  toggleVisible: () => void;
+}) {
   const total = data.accounts.reduce(
-    (sum, a) => sum + Number(a.balanceMinor),
-    0
+    (sum, a) => sum + BigInt(a.balanceMinor),
+    BigInt(0)
   );
   return (
     <aside className="sb-home-aside">
@@ -58,14 +68,15 @@ function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
           <button
             className="sb-icon-button"
             aria-label={visible ? "Hide balances" : "Show balances"}
-            onClick={() => setVisible(v => !v)}
+            aria-pressed={!visible}
+            onClick={toggleVisible}
           >
             {visible ? <Eye size={17} /> : <EyeOff size={17} />}
           </button>
         </div>
         <small>Total sample balance</small>
         <strong className="sb-balance">
-          {visible ? formatMoney(String(total)) : "₦ ••••••"}
+          {visible ? displayNgn(String(total)) : "₦ ••••••"}
         </strong>
         <span className="sb-account-meta">
           <span className="sb-dot" />
@@ -78,9 +89,7 @@ function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
                 <span>{a.name}</span>
                 <small>{a.maskedAccount}</small>
               </div>
-              <strong>
-                {visible ? formatMoney(a.balanceMinor) : "••••••"}
-              </strong>
+              <strong>{visible ? displayNgn(a.balanceMinor) : "••••••"}</strong>
             </div>
           ))}
         </div>
@@ -121,10 +130,19 @@ function AccountPanel({ data, prefix }: { data: Bootstrap; prefix: string }) {
   );
 }
 export default function CustomerBanking() {
+  const { user } = useAuth();
+  // Session-only requests must never follow a different authenticated principal.
+  return <CustomerWorkspace key={user?.id ?? "signed-out"} />;
+}
+function CustomerWorkspace() {
   const [location, navigate] = useLocation();
   const { user } = useAuth();
   const online = useBrowserOnline();
   const activityView = useActivityViewState();
+  const [balancesVisible, setBalancesVisible] = useState(true);
+  const [intentPending, setIntentPending] = useState(false);
+  const [preparePending, setPreparePending] = useState(false);
+  const [conversationCleared, setConversationCleared] = useState(false);
   const mobile = location.startsWith("/app");
   const prefix = mobile ? "/app" : "/banking";
   const view = location.split("/")[2] ?? "dashboard";
@@ -143,11 +161,33 @@ export default function CustomerBanking() {
       refetchInterval: caseId ? 12_000 : false,
     }
   );
-  const [answer, setAnswer] = useState<{
-    result: IntentResult;
-    original: string;
-    key: number;
-  } | null>(null);
+  type Answer = { result: IntentResult; original: string; key: number };
+  const [conversation, setConversation] = useState<{
+    answer: Answer | null;
+    previous: { original: string; message: string }[];
+  }>({ answer: null, previous: [] });
+  const answer = conversation.answer;
+  const nextAnswer = useRef(0);
+  const responseHeading = useRef<HTMLHeadingElement>(null);
+  const receiveAnswer = (result: IntentResult, original: string) => {
+    setConversationCleared(false);
+    const key = ++nextAnswer.current;
+    setConversation(previous => ({
+      answer: { result, original, key },
+      previous: previous.answer
+        ? [
+            ...previous.previous,
+            {
+              original: previous.answer.original,
+              message: previous.answer.result.message,
+            },
+          ].slice(-3)
+        : previous.previous,
+    }));
+  };
+  useEffect(() => {
+    if (answer) responseHeading.current?.focus();
+  }, [answer?.key]);
   const [activitySearch, setActivitySearch] = useState("");
   const data = bootstrap.data;
   const home = ["dashboard", "home", "login"].includes(view);
@@ -158,14 +198,50 @@ export default function CustomerBanking() {
   };
   const result = answer && (
     <div className="sb-answer" key={answer.key}>
+      <h2 className="sb-response-heading" tabIndex={-1} ref={responseHeading}>
+        Let's work through that
+      </h2>
+      {conversation.previous.length > 0 && (
+        <details className="sb-conversation-history">
+          <summary>
+            Earlier in this conversation ({conversation.previous.length})
+          </summary>
+          <p>
+            On this screen only. Earlier replies are context, not active payment
+            instructions.
+          </p>
+          <ol>
+            {conversation.previous.map((turn, index) => (
+              <li key={index}>
+                <strong>You: {turn.original}</strong>
+                <p>SmartBank: {turn.message}</p>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
       <div className="sb-customer-request">
         <span>You asked</span>
         <p>{answer.original}</p>
-        <button aria-label="Dismiss answer" onClick={() => setAnswer(null)}>
+        <button
+          aria-label="Clear conversation on this screen"
+          disabled={intentPending || preparePending}
+          onClick={event => {
+            if (intentPending || preparePending) return;
+            const composer = event.currentTarget
+              .closest("main")
+              ?.querySelector<HTMLTextAreaElement>(
+                'textarea[aria-label="Ask SmartBank"]'
+              );
+            setConversation({ answer: null, previous: [] });
+            setConversationCleared(true);
+            composer?.focus();
+          }}
+        >
           ×
         </button>
       </div>
-      <div className="sb-answer-intro">
+      <div className="sb-answer-intro" role="status">
         <span className="sb-assistant-mark">
           <Sparkles size={16} />
         </span>
@@ -177,6 +253,8 @@ export default function CustomerBanking() {
           data={data}
           result={answer.result.transfer}
           onPrepared={prepared}
+          disabled={intentPending}
+          onPendingChange={setPreparePending}
         />
       ) : (
         answer.result.card && (
@@ -233,6 +311,11 @@ export default function CustomerBanking() {
           prefix={prefix}
         />
       )}
+      <p className="sb-sr-only" role="status">
+        {conversationCleared
+          ? "Conversation cleared from this screen. You can start a new request."
+          : ""}
+      </p>
       {data?.mode === "disconnected" && !help && (
         <section className="sb-panel sb-disconnected">
           <Landmark size={36} />
@@ -266,6 +349,44 @@ export default function CustomerBanking() {
               </div>
               <div className="sb-home-grid">
                 <div className="sb-home-main">
+                  <section
+                    className="sb-mobile-balance"
+                    aria-label="Your sample accounts"
+                  >
+                    <div>
+                      <small>Total sample balance</small>
+                      <strong>
+                        {balancesVisible
+                          ? displayNgn(
+                              data.accounts
+                                .reduce(
+                                  (sum, a) => sum + BigInt(a.balanceMinor),
+                                  BigInt(0)
+                                )
+                                .toString()
+                            )
+                          : "₦ ••••••"}
+                      </strong>
+                      <Link href={`${prefix}/transactions`}>
+                        View sample activity <ChevronRight size={14} />
+                      </Link>
+                    </div>
+                    <button
+                      type="button"
+                      className="sb-icon-button"
+                      aria-label={
+                        balancesVisible ? "Hide balances" : "Show balances"
+                      }
+                      aria-pressed={!balancesVisible}
+                      onClick={() => setBalancesVisible(value => !value)}
+                    >
+                      {balancesVisible ? (
+                        <Eye size={19} />
+                      ) : (
+                        <EyeOff size={19} />
+                      )}
+                    </button>
+                  </section>
                   <section className="sb-hero">
                     <p className="sb-greeting">
                       Good to see you, {data.customerName}{" "}
@@ -282,62 +403,87 @@ export default function CustomerBanking() {
                       stay in control.
                     </p>
                     <AskComposer
-                      onResult={(r, original) =>
-                        setAnswer({ result: r, original, key: Date.now() })
-                      }
+                      onResult={receiveAnswer}
+                      disabled={preparePending}
+                      onPendingChange={setIntentPending}
                     />
                   </section>
+                  <nav
+                    className="sb-quick-actions"
+                    aria-label="Everyday banking tasks"
+                  >
+                    <Link href={`${prefix}/transfer`}>
+                      <ArrowUpRight size={20} />
+                      <span>Send money</span>
+                    </Link>
+                    <Link href={`${prefix}/transactions`}>
+                      <ReceiptText size={20} />
+                      <span>Find a transaction</span>
+                    </Link>
+                    <Link href={`${prefix}/payments`}>
+                      <Landmark size={20} />
+                      <span>
+                        Bills & payments<small>Not connected</small>
+                      </span>
+                    </Link>
+                    <Link href={`${prefix}/help`}>
+                      <CircleHelp size={20} />
+                      <span>Get help</span>
+                    </Link>
+                  </nav>
+                  {result}
                   <section
                     className="sb-panel sb-dashboard-spending-controls"
                     aria-label="Dashboard spending filters"
                   >
-                    <h2>Explore your sample spending</h2>
-                    <p>
-                      These session-only filters are shared with Activity. The
-                      donut uses every matching sample entry; recent activity
-                      shows up to three.
-                    </p>
                     {activityView.source === "samples" ? (
                       <>
-                        <ActivityNavigation view={activityView} />
-                        <label className="sb-dashboard-category">
-                          Spending category
-                          <select
-                            aria-label="Spending category"
-                            value={activityView.refinement.category}
-                            onChange={event =>
-                              activityView.setRefinement(previous => ({
-                                ...previous,
-                                category: event.target.value,
-                              }))
-                            }
-                          >
-                            <option value="">All categories</option>
-                            {Array.from(
-                              new Set(data.activity.map(row => row.category))
-                            )
-                              .sort()
-                              .map(category => (
-                                <option key={category} value={category}>
-                                  {category}
-                                </option>
+                        <details className="sb-spending-options">
+                          <summary>Refine sample spending</summary>
+                          <p>
+                            Shared with Activity. All matching sample debits
+                            appear in the chart.
+                          </p>
+                          <ActivityNavigation view={activityView} />
+                          <label className="sb-dashboard-category">
+                            Spending category
+                            <select
+                              aria-label="Spending category"
+                              value={activityView.refinement.category}
+                              onChange={event =>
+                                activityView.setRefinement(previous => ({
+                                  ...previous,
+                                  category: event.target.value,
+                                }))
+                              }
+                            >
+                              <option value="">All categories</option>
+                              {Array.from(
+                                new Set(data.activity.map(row => row.category))
+                              )
+                                .sort()
+                                .map(category => (
+                                  <option key={category} value={category}>
+                                    {category}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          {(activityView.applied ||
+                            activityView.refinement.from ||
+                            activityView.refinement.to) && (
+                            <div className="sb-filter-chips">
+                              {[
+                                ...(activityView.applied?.summary ?? []),
+                                ...spendingRefinementSummary(
+                                  activityView.refinement
+                                ),
+                              ].map((text, index) => (
+                                <span key={`${index}:${text}`}>{text}</span>
                               ))}
-                          </select>
-                        </label>
-                        {(activityView.applied ||
-                          activityView.refinement.from ||
-                          activityView.refinement.to) && (
-                          <div className="sb-filter-chips">
-                            {[
-                              ...(activityView.applied?.summary ?? []),
-                              ...spendingRefinementSummary(
-                                activityView.refinement
-                              ),
-                            ].map((text, index) => (
-                              <span key={`${index}:${text}`}>{text}</span>
-                            ))}
-                          </div>
-                        )}
+                            </div>
+                          )}
+                        </details>
                         {sampleViewError(data.activity, activityView) ||
                         activityView.clarification ? (
                           <p className="sb-empty" role="status">
@@ -395,11 +541,11 @@ export default function CustomerBanking() {
                       </Link>
                     </div>
                   </section>
-                  {result || (
+                  {!result && (
                     <>
                       <div className="sb-section-head sb-explore-heading">
                         <h2>A little help with your day</h2>
-                        <span>Prepared for you</span>
+                        <span>Explore sample insights</span>
                       </div>
                       <div className="sb-prompt-grid">
                         {[
@@ -437,16 +583,21 @@ export default function CustomerBanking() {
                           </button>
                         ))}
                       </div>
-                      <Activity
-                        data={data}
-                        prefix={prefix}
-                        compact
-                        view={activityView}
-                      />
                     </>
                   )}
+                  <Activity
+                    data={data}
+                    prefix={prefix}
+                    compact
+                    view={activityView}
+                  />
                 </div>
-                <AccountPanel data={data} prefix={prefix} />
+                <AccountPanel
+                  data={data}
+                  prefix={prefix}
+                  visible={balancesVisible}
+                  toggleVisible={() => setBalancesVisible(value => !value)}
+                />
               </div>
             </>
           )}
@@ -480,9 +631,9 @@ export default function CustomerBanking() {
               <AskComposer
                 key={activitySearch || "ask"}
                 initial={activitySearch}
-                onResult={(r, original) =>
-                  setAnswer({ result: r, original, key: Date.now() })
-                }
+                onResult={receiveAnswer}
+                disabled={preparePending}
+                onPendingChange={setIntentPending}
               />
               <Link
                 className="sb-activity-shortcut"

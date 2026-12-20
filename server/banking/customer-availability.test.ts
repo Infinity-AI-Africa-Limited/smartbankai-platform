@@ -171,7 +171,7 @@ describe("connection notice", () => {
     expect(html.match(/class="sb-connection-card"/g)).toHaveLength(2);
     expect(html).toContain("Live bank connection");
     expect(html).toContain("Live ML advice");
-    expect(html).toContain("not live bank data or live ML advice");
+    expect(html).toContain("Sample accounts and explanations only.");
     expect(html).toContain("No real money moves.");
     expect(html).toContain("bank integration is not configured");
     expect(html).toContain("ML integration is not configured");
