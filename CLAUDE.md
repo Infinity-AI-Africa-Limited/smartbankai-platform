@@ -253,3 +253,26 @@ Final review addendum: a valid automated P1 finding showed that keying the entir
 Isolated follow-up `manus/build-semver-security-20261220`, stacked on analytics, pins only `semver@6` to published patched `6.3.2` with corresponding lock entries for GHSA-rfgr-cjwv-66j6 / CVE-2026-137201. Frozen install passed; fresh 20 December registry audit reports **zero known advisories at every severity** on this patched feature branch. No package.json or broad dependency upgrade. This does not clear unmerged default-branch alerts or certify undisclosed-vulnerability absence. Check the exact PR-head verification/build results in GitHub before integration; optional automated review is separate from those required gates.
 
 Security/handoff delivery: [authoritative organisation PR #27](https://github.com/Infinity-AI-Africa-Limited/smartbankai-platform/pull/27), [personal mirror PR #17](https://github.com/MistaRichMan/smartbankai/pull/17). Final new review sequence is approved #21 → #25 → #26 → #27; mirrors #11 → #15 → #16 → #17. All are open/unmerged. Exact-head `Type-check, test, and verify ML compatibility` and `Build platform` must succeed in both repositories; GitHub check results are authoritative. No merge/closure/retargeting of the rejected PRs is implied.
+
+## Production-hardening review — 20 December 2026
+
+Claude Code reviewed the approved-direction stack and the wider repository. Four stacked fixes follow #27. The complete review order is approved #21 → #25 → #26 → #27 → #28 → #29 → #30 → #31; mirrors #11 → #15 → #16 → #17 → #18 → #19 → #20 → #21. Retarget each successor only after its predecessor lands. Neither main is merged by Claude; designated approvers merge.
+
+| Organisation PR | Mirror PR | Branch | Scope |
+|---|---|---|---|
+| [#28](https://github.com/Infinity-AI-Africa-Limited/smartbankai-platform/pull/28) | [#18](https://github.com/MistaRichMan/smartbankai/pull/18) | `security/tenant-scope-ux-stack` | Tenant reads scoped to the session (`tenantProcedure`; platform-wide lists only through owner-only `*ForPlatform` accessors). `credit.score` has no default tenant and writes no audit without one. Deactivated accounts lose access on their next request (`assertActive`). Customer detail pins its tenant predicate. |
+| [#29](https://github.com/Infinity-AI-Africa-Limited/smartbankai-platform/pull/29) | [#19](https://github.com/MistaRichMan/smartbankai/pull/19) | `fix/migration-0004-schema-drift` | The migration chain could not build the schema: four tables and about 30 columns existed only through `db:push`. `0004` reconciles it. CI now migrates a real MySQL 8 and compares every column and index with the schema in both directions, on every pull request base. |
+| [#30](https://github.com/Infinity-AI-Africa-Limited/smartbankai-platform/pull/30) | [#20](https://github.com/MistaRichMan/smartbankai/pull/20) | `fix/migration-0005-scale-indexes` | Scale indexes move from an out-of-band script that created nothing on MySQL into `0005`. `0006` adds the `(tenantId, createdAt\|startedAt)` indexes that eight list reads lacked. `server/query-indexes.test.ts` fails CI for any scoped ordered read in `server/db.ts` without a serving index. |
+| [#31](https://github.com/Infinity-AI-Africa-Limited/smartbankai-platform/pull/31) | [#21](https://github.com/MistaRichMan/smartbankai/pull/21) | `fix/customer-ui-hardening` | Exact money in the assistant amount parser, the signing review (`formatMoney`) and the back office (`formatOverviewMoney`). Signing deadlines judged against the server clock. `auth.me` is no longer copied to `localStorage`, and stale copies are removed. |
+
+Decision recorded on #29: databases built with `push`, including the Manus preview, must be dropped, rebuilt with `pnpm db:migrate` and reseeded. That is an operational step for whoever holds the preview database.
+
+Keep these invariants:
+
+- Never edit a migration that may have been applied; add a new one. Build any database that must match production with `pnpm db:migrate`, never `push`.
+- Every new tenant- or user-scoped list read needs an index whose leading columns are its equality filters followed by its sort column.
+- Format money from exact digits (bigint or decimal text). `Number()` an amount only for compact chart ticks.
+- Never persist user or session details in browser storage. Only validated non-sensitive preferences (theme, motion) may be stored.
+- Compare server deadlines with the server clock (`shared/server-clock.ts`); the server stays the authority on expiry.
+
+Measured on #31's head: TypeScript, 1,037 tests with the 3 database tests skipped locally, and the production build pass. CI ran the database tests unskipped on #29 and #30 (1,003 tests, zero skipped). A fresh audit on 20 December 2026 reported zero known vulnerabilities at every severity. GitHub check results on each exact head are authoritative. The SQL-backed browser smoke suites have not been rerun for #31. Live bank, ML and HSM integrations remain disconnected, and the deferred private-staging ML activation stays deferred.
