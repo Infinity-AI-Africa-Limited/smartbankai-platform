@@ -129,12 +129,35 @@ function AccountPanel({
     </aside>
   );
 }
+function useCustomerBootstrap(enabled: boolean) {
+  return trpc.banking.bootstrap.useQuery(undefined, {
+    enabled,
+    retry: false,
+    refetchOnReconnect: false,
+  });
+}
 export default function CustomerBanking() {
   const { user } = useAuth();
-  // Session-only requests must never follow a different authenticated principal.
-  return <CustomerWorkspace key={user?.id ?? "signed-out"} />;
+  const bootstrap = useCustomerBootstrap(!!user);
+  return (
+    <BankShell
+      notice={
+        bootstrap.data?.notice ??
+        (bootstrap.error
+          ? "Workspace status unavailable · refresh to check; live bank status is unverified."
+          : undefined)
+      }
+    >
+      {/* Reset principal-owned state without resetting the shell's sign-out guard. */}
+      <CustomerWorkspace key={user?.id ?? "signed-out"} bootstrap={bootstrap} />
+    </BankShell>
+  );
 }
-function CustomerWorkspace() {
+function CustomerWorkspace({
+  bootstrap,
+}: {
+  bootstrap: ReturnType<typeof useCustomerBootstrap>;
+}) {
   const [location, navigate] = useLocation();
   const { user } = useAuth();
   const online = useBrowserOnline();
@@ -147,11 +170,6 @@ function CustomerWorkspace() {
   const prefix = mobile ? "/app" : "/banking";
   const view = location.split("/")[2] ?? "dashboard";
   const caseId = view === "review" ? location.split("/")[3] : undefined;
-  const bootstrap = trpc.banking.bootstrap.useQuery(undefined, {
-    enabled: !!user,
-    retry: false,
-    refetchOnReconnect: false,
-  });
   const currentCase = trpc.banking.case.useQuery(
     { caseId: caseId ?? "00000000-0000-4000-8000-000000000000" },
     {
@@ -274,14 +292,7 @@ function CustomerWorkspace() {
     </div>
   );
   return (
-    <BankShell
-      notice={
-        data?.notice ??
-        (bootstrap.error
-          ? "Workspace status unavailable · refresh to check; live bank status is unverified."
-          : undefined)
-      }
-    >
+    <>
       {bootstrap.isLoading && online && (
         <div className="sb-loading" role="status">
           Loading your banking workspace…
@@ -789,6 +800,6 @@ function CustomerWorkspace() {
           </Link>
         </div>
       )}
-    </BankShell>
+    </>
   );
 }
