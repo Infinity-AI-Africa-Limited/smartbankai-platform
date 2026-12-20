@@ -1,8 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { appRouter, buildFallbackChatMessages } from "./routers";
+import { appRouter, buildFallbackChatMessages, resolveTenantScope } from "./routers";
+import { DEACTIVATED_ERR_MSG } from "./_core/trpc";
 import type { TrpcContext } from "./_core/context";
 import { afterEach, beforeEach } from "vitest";
-import { getDb, setAiDecisionAuditWriterForTesting } from "./db";
+import { customerByIdQuery, getDb, setAiDecisionAuditWriterForTesting } from "./db";
+import { drizzle } from "drizzle-orm/mysql2";
 import { MlGateway, setMlGatewayForTesting } from "./mlGateway";
 import { randomUUID } from "node:crypto";
 
@@ -26,6 +28,7 @@ function makeCtx(
       loginMethod: "manus",
       role,
       tenantId,
+      isActive: true,
       createdAt: new Date(),
       updatedAt: new Date(),
       lastSignedIn: new Date(),
@@ -210,6 +213,7 @@ describe("credit", () => {
       const caller = appRouter.createCaller(makeCtx());
       const result = await caller.credit.score({
         applicantName: "Chidi Okeke",
+        tenantId: 4,
         monthlyIncome: 250000,
         requestedAmount: 500000,
         employmentStatus: "employed",
@@ -472,4 +476,261 @@ describe("users", () => {
       caller.users.updateRole({ userId: 2, role: "tenant_admin" })
     ).rejects.toThrow();
   });
+});
+
+// ─── Tenant isolation for reads ───────────────────────────────────────────────
+// Advisory writes were already scoped. Reads were not: a tenant user could name
+// another bank and read its customers, including BVN and NIN. These cover the
+// read surface, which had no negative-authorisation tests at all.
+describe("tenant isolation", () => {
+  describe("resolveTenantScope", () => {
+    it("pins a tenant user to their own tenant when none is requested", () => {
+      expect(resolveTenantScope({ role: "analyst", tenantId: 7 })).toBe(7);
+    });
+
+    it("allows a tenant user to name their own tenant", () => {
+      expect(resolveTenantScope({ role: "tenant_admin", tenantId: 7 }, 7)).toBe(7);
+    });
+
+    it("refuses a tenant user naming a different tenant", () => {
+      expect(() => resolveTenantScope({ role: "tenant_admin", tenantId: 7 }, 9)).toThrow(
+        /Cross-tenant access is not permitted/,
+      );
+    });
+
+    it("refuses an account with no tenant assignment", () => {
+      expect(() => resolveTenantScope({ role: "user", tenantId: null })).toThrow(/No tenant is assigned/);
+    });
+
+    it("lets platform staff name any tenant", () => {
+      expect(resolveTenantScope({ role: "platform_owner", tenantId: null }, 9)).toBe(9);
+    });
+
+    it("gives platform staff estate-wide scope when no tenant is named", () => {
+      expect(resolveTenantScope({ role: "platform_owner", tenantId: null })).toBeNull();
+    });
+
+    it("treats a malformed or non-positive tenant id as unspecified", () => {
+      // The middleware reads raw input before zod, so it must not trust its type.
+      expect(resolveTenantScope({ role: "platform_owner", tenantId: null }, 0)).toBeNull();
+      expect(resolveTenantScope({ role: "platform_owner", tenantId: null }, "9")).toBeNull();
+      expect(resolveTenantScope({ role: "analyst", tenantId: 7 }, "9")).toBe(7);
+    });
+  });
+
+  describe("cross-tenant reads are refused", () => {
+    const victim = 9;
+    const tenantAdmin = () => appRouter.createCaller(makeCtx("tenant_admin", 7));
+    const analyst = () => appRouter.createCaller(makeCtx("analyst", 7));
+
+    it("customer list, which carries BVN and NIN", async () => {
+      await expect(tenantAdmin().tenantCustomers.list({ tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("customer detail", async () => {
+      await expect(tenantAdmin().tenantCustomers.byId({ id: 1, tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("customer statistics", async () => {
+      await expect(analyst().tenantCustomers.stats({ tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("transaction ledger", async () => {
+      await expect(analyst().fraud.transactions({ tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("AML alerts", async () => {
+      await expect(analyst().compliance.amlAlerts({ tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("audit trail", async () => {
+      await expect(tenantAdmin().compliance.auditLogs({ tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("billing records", async () => {
+      await expect(tenantAdmin().billing.records({ tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("channel sessions", async () => {
+      await expect(analyst().tenantChannels.sessions({ tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("tenant overview", async () => {
+      await expect(tenantAdmin().tenantOverview.summary({ tenantId: victim })).rejects.toThrow(/Cross-tenant/);
+    });
+
+    it("agent configuration changes", async () => {
+      await expect(
+        tenantAdmin().agents.toggle({ tenantId: victim, agentName: "Fraud Detection", isEnabled: false }),
+      ).rejects.toThrow(/Cross-tenant/);
+    });
+  });
+
+  describe("unassigned accounts hold no tenant data", () => {
+    it("a retail user with no tenant cannot read a tenant ledger", async () => {
+      const caller = appRouter.createCaller(makeCtx("user", null));
+      await expect(caller.tenantCustomers.transactions({ tenantId: 1 })).rejects.toThrow(/No tenant is assigned/);
+    });
+  });
+
+  describe("estate-wide aggregates stay owner-only", () => {
+    it("a tenant admin cannot list every tenant", async () => {
+      const caller = appRouter.createCaller(makeCtx("tenant_admin", 7));
+      await expect(caller.tenants.list()).rejects.toThrow(/Platform owner access required/);
+    });
+
+    it("a tenant admin cannot read platform statistics", async () => {
+      const caller = appRouter.createCaller(makeCtx("tenant_admin", 7));
+      await expect(caller.platform.stats()).rejects.toThrow(/Platform owner access required/);
+    });
+  });
+
+  describe("platform staff retain estate-wide access", () => {
+    it("may read a named tenant", async () => {
+      const caller = appRouter.createCaller(makeCtx("platform_owner", null));
+      await expect(caller.tenantCustomers.list({ tenantId: 9 })).resolves.toBeDefined();
+    });
+
+    it("may read across the estate", async () => {
+      const caller = appRouter.createCaller(makeCtx("platform_owner", null));
+      await expect(caller.compliance.auditLogs({})).resolves.toBeDefined();
+    });
+  });
+
+  describe("credit scoring never fabricates a tenant", () => {
+    it("writes no advisory audit when the caller has no tenant", async () => {
+      const persistedAudits: Array<Record<string, unknown>> = [];
+      setAiDecisionAuditWriterForTesting(async (data) => { persistedAudits.push(data); });
+      try {
+        // Previously the input defaulted to tenant 4, so an unassigned caller
+        // produced an immutable audit record attributed to that tenant.
+        const caller = appRouter.createCaller(makeCtx("user", null));
+        const result = await caller.credit.score({
+          applicantName: "Unassigned Caller",
+          monthlyIncome: 250000,
+          requestedAmount: 500000,
+          employmentStatus: "employed",
+        });
+        expect(result.score).toBeGreaterThanOrEqual(300);
+        expect(result.mlAdvisory).toBeNull();
+        expect(persistedAudits).toHaveLength(0);
+      } finally {
+        setAiDecisionAuditWriterForTesting(undefined);
+      }
+    });
+
+    it("refuses a credit advisory for a tenant the caller does not belong to", async () => {
+      const caller = appRouter.createCaller(makeCtx("tenant_admin", 7));
+      await expect(
+        caller.credit.score({
+          applicantName: "Cross Tenant",
+          tenantId: 9,
+          monthlyIncome: 250000,
+          requestedAmount: 500000,
+          employmentStatus: "employed",
+        }),
+      ).rejects.toThrow(/Cross-tenant/);
+    });
+  });
+});
+
+// ─── Account deactivation ─────────────────────────────────────────────────────
+// Sessions last a year. Deactivating an account must revoke access on the next
+// request rather than when the cookie eventually expires.
+describe("deactivated accounts", () => {
+  function deactivated(role: "platform_owner" | "tenant_admin" | "analyst" | "user" | "admin", tenantId: number | null = 7) {
+    const ctx = makeCtx(role, tenantId);
+    return { ...ctx, user: { ...ctx.user!, isActive: false } };
+  }
+
+  it("cannot read customer records, including BVN and NIN", async () => {
+    const caller = appRouter.createCaller(deactivated("tenant_admin"));
+    await expect(caller.tenantCustomers.list({ tenantId: 7 })).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("cannot read the audit trail", async () => {
+    const caller = appRouter.createCaller(deactivated("tenant_admin"));
+    await expect(caller.compliance.auditLogs({ tenantId: 7 })).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("cannot request an AI advisory", async () => {
+    const caller = appRouter.createCaller(deactivated("tenant_admin"));
+    await expect(
+      caller.fraud.assess({
+        tenantId: 7,
+        payload: { transaction_id: "t-1", amount_ngn: 1000, channel: "mobile", hour_of_day: 9, day_of_week: 1 },
+      }),
+    ).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("loses platform-owner powers too", async () => {
+    const caller = appRouter.createCaller(deactivated("platform_owner", null));
+    await expect(caller.tenants.list()).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("fails closed when the record does not say the account is active", async () => {
+    const ctx = makeCtx("tenant_admin", 7);
+    const { isActive: _omitted, ...withoutFlag } = ctx.user!;
+    const caller = appRouter.createCaller({ ...ctx, user: withoutFlag as typeof ctx.user });
+    await expect(caller.tenantCustomers.list({ tenantId: 7 })).rejects.toThrow(DEACTIVATED_ERR_MSG);
+  });
+
+  it("can still learn who it is, so the interface can explain the refusal", async () => {
+    const caller = appRouter.createCaller(deactivated("tenant_admin"));
+    const me = await caller.auth.me();
+    expect(me?.isActive).toBe(false);
+  });
+});
+
+// ─── Customer lookup by id ────────────────────────────────────────────────────
+// The router refuses a mismatched tenant before the query runs, so router tests
+// alone never reach the database predicate. These pin the predicate itself.
+describe("customer lookup by id", () => {
+  it("binds the lookup to the caller's tenant in the generated SQL", () => {
+    // toSQL() builds the statement without connecting, so this runs without a database.
+    const db = drizzle("mysql://unused:unused@127.0.0.1:1/unused");
+    const { sql, params } = customerByIdQuery(db, 5, 7).toSQL();
+    expect(sql).toMatch(/`customers`\.`id` = \?/);
+    expect(sql).toMatch(/`customers`\.`tenantId` = \?/);
+    expect(params).toEqual(expect.arrayContaining([5, 7]));
+  });
+
+  it("lets platform staff open a customer within a named tenant", async () => {
+    // The detail page used to omit the tenant, so this threw BAD_REQUEST for
+    // platform staff and an existing customer showed as "not found".
+    const caller = appRouter.createCaller(makeCtx("platform_owner", null));
+    await caller.tenantCustomers.byId({ id: 1, tenantId: 9 });
+  });
+
+  it.skipIf(!process.env.DATABASE_URL)(
+    "returns nothing for another tenant's customer requested by id alone",
+    async () => {
+      const db = await getDb();
+      const { customers } = await import("../drizzle/schema");
+      const { inArray } = await import("drizzle-orm");
+      const stamp = Date.now();
+      const rows = [1001, 1002].map((tenantId) => ({
+        tenantId,
+        customerId: `isolation-${tenantId}-${stamp}`,
+        firstName: "Isolation",
+        lastName: `Tenant ${tenantId}`,
+        accountNumber: `${tenantId}${String(stamp).slice(-6)}`,
+      }));
+      await db!.insert(customers).values(rows);
+      const inserted = await db!
+        .select({ id: customers.id, tenantId: customers.tenantId })
+        .from(customers)
+        .where(inArray(customers.customerId, rows.map((r) => r.customerId)));
+      const other = inserted.find((r) => r.tenantId === 1002)!;
+      const own = inserted.find((r) => r.tenantId === 1001)!;
+      try {
+        // A tenant 1001 user asks for tenant 1002's customer by id, naming only their own tenant.
+        const caller = appRouter.createCaller(makeCtx("tenant_admin", 1001));
+        await expect(caller.tenantCustomers.byId({ id: other.id, tenantId: 1001 })).resolves.toBeUndefined();
+        await expect(caller.tenantCustomers.byId({ id: own.id, tenantId: 1001 })).resolves.toMatchObject({ id: own.id });
+      } finally {
+        await db!.delete(customers).where(inArray(customers.id, inserted.map((r) => r.id)));
+      }
+    },
+  );
 });
