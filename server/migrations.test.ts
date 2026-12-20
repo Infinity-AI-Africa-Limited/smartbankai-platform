@@ -13,6 +13,21 @@ import * as schema from "../drizzle/schema";
 const drizzleDir = resolve(process.cwd(), "drizzle");
 const hasDatabase = Boolean(process.env.DATABASE_URL);
 
+type Column = {
+  name: string;
+  type: string;
+  notNull: boolean;
+  autoincrement?: boolean;
+  default?: unknown;
+  onUpdate?: boolean;
+};
+type Table = {
+  columns: Record<string, Column>;
+  indexes?: Record<string, { name: string; columns: string[]; isUnique?: boolean }>;
+  uniqueConstraints?: Record<string, { name: string; columns: string[] }>;
+  compositePrimaryKeys?: Record<string, { name: string; columns: string[] }>;
+};
+
 function journal(): Array<{ tag: string }> {
   return JSON.parse(readFileSync(resolve(drizzleDir, "meta/_journal.json"), "utf8")).entries;
 }
@@ -29,6 +44,38 @@ function tablesCreatedByMigrations(): Set<string> {
     for (const m of text.matchAll(/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`([^`]+)`/gi)) created.add(m[1]);
   }
   return created;
+}
+
+async function snapshotOfSchema(): Promise<{ tables: Record<string, Table>; views: unknown }> {
+  const { generateMySQLDrizzleJson } = await import("drizzle-kit/api");
+  return (await generateMySQLDrizzleJson(schema as Record<string, unknown>)) as never;
+}
+
+/** Every index MySQL should hold for a table, keyed by the name MySQL reports. */
+function expectedIndexes(table: Table) {
+  const out: Record<string, { unique: boolean; columns: string[] }> = {};
+  for (const pk of Object.values(table.compositePrimaryKeys ?? {})) out.PRIMARY = { unique: true, columns: pk.columns };
+  for (const u of Object.values(table.uniqueConstraints ?? {})) out[u.name] = { unique: true, columns: u.columns };
+  for (const i of Object.values(table.indexes ?? {})) out[i.name] = { unique: Boolean(i.isUnique), columns: i.columns };
+  return out;
+}
+
+/** The COLUMN_DEFAULT MySQL reports for a drizzle default, or null for none. */
+function expectedDefault(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (value === true) return "1";
+  if (value === false) return "0";
+  if (typeof value === "number") return String(value);
+  const text = String(value);
+  if (/^\(?now\(\)\)?$/i.test(text)) return "CURRENT_TIMESTAMP";
+  return text.replace(/^'([\s\S]*)'$/, "$1");
+}
+
+function sameDefault(expected: string | null, actual: unknown): boolean {
+  if (expected === null) return actual === null || actual === undefined;
+  const got = String(actual ?? "");
+  if (expected === "CURRENT_TIMESTAMP") return /^(current_timestamp(\(\))?|\(?now\(\)\)?)$/i.test(got);
+  return got === expected;
 }
 
 describe("migrations", () => {
@@ -52,56 +99,93 @@ describe("migrations", () => {
     expect(orphaned, `SQL files not listed in meta/_journal.json: ${orphaned.join(", ")}`).toEqual([]);
   });
 
-  it("have a latest snapshot that matches schema.ts", async () => {
+  it("have a latest snapshot that matches schema.ts in every property", async () => {
     // The drift guard. Editing schema.ts without generating a migration is what
-    // let the chain fall behind; this fails the moment the two disagree.
-    const { generateMySQLDrizzleJson } = await import("drizzle-kit/api");
+    // let the chain fall behind. Both sides come from the same drizzle-kit
+    // serializer, so this compares everything that describes the database:
+    // types, nullability, defaults, update behaviour, keys, constraints, indexes.
     const snapshots = readdirSync(resolve(drizzleDir, "meta"))
       .filter((f) => /^\d{4}_snapshot\.json$/.test(f))
       .sort();
     const latest = JSON.parse(readFileSync(resolve(drizzleDir, "meta", snapshots.at(-1)!), "utf8"));
-    const current: any = await generateMySQLDrizzleJson(schema as Record<string, unknown>);
-
-    const shape = (tables: Record<string, any>) =>
-      Object.fromEntries(
-        Object.entries(tables)
-          .sort(([a], [b]) => a.localeCompare(b))
-          .map(([name, table]) => [
-            name,
-            Object.fromEntries(
-              Object.entries(table.columns as Record<string, any>)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([col, c]) => [col, `${c.type}${c.notNull ? " not null" : ""}`]),
-            ),
-          ]),
-      );
-
-    expect(
-      shape(current.tables),
-      "schema.ts differs from the latest migration snapshot: run `pnpm db:generate` and commit the migration",
-    ).toEqual(shape(latest.tables));
+    const current = await snapshotOfSchema();
+    const hint = "schema.ts differs from the latest migration snapshot: run `pnpm db:generate` and commit the migration";
+    expect(current.tables, hint).toEqual(latest.tables);
+    expect(current.views ?? {}, hint).toEqual(latest.views ?? {});
   });
 });
 
-// The static checks compare files with files. This one asks the database what
+// The static checks compare files with files. These ask the database what
 // `drizzle-kit migrate` actually built, which is the only way to catch a
-// migration that parses but does not produce the schema the code expects.
+// migration - particularly a hand-written one - that parses but does not
+// produce the schema the code expects.
 describe.skipIf(!hasDatabase)("migrations applied to a clean database", () => {
-  it("build every table and column the schema declares", async () => {
+  async function rows(query: ReturnType<typeof sql>) {
     const db = await getDb();
     expect(db, "DATABASE_URL is set but no connection was established").not.toBeNull();
-    const result = await db!.execute(
-      sql`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = DATABASE()`,
-    );
-    const rows = (Array.isArray(result) ? result[0] : result) as Array<Record<string, unknown>>;
-    const present = new Set(rows.map((r) => `${String(r.t ?? r.TABLE_NAME)}.${String(r.c ?? r.COLUMN_NAME)}`));
+    const result = await db!.execute(query);
+    return (Array.isArray(result) ? result[0] : result) as Array<Record<string, unknown>>;
+  }
 
-    const { generateMySQLDrizzleJson } = await import("drizzle-kit/api");
-    const current: any = await generateMySQLDrizzleJson(schema as Record<string, unknown>);
-    const expected = Object.entries(current.tables as Record<string, any>).flatMap(([t, table]) =>
-      Object.keys(table.columns).map((c) => `${t}.${c}`),
-    );
-    const missing = expected.filter((key) => !present.has(key));
-    expect(missing, `declared in schema.ts but absent after drizzle-kit migrate: ${missing.join(", ")}`).toEqual([]);
+  it("build every column exactly as the schema declares", async () => {
+    const { tables } = await snapshotOfSchema();
+    const actual = await rows(sql`
+      SELECT TABLE_NAME AS t, COLUMN_NAME AS c, COLUMN_TYPE AS type, IS_NULLABLE AS nullable,
+             COLUMN_DEFAULT AS dflt, EXTRA AS extra
+      FROM information_schema.columns WHERE table_schema = DATABASE()`);
+    const byKey = new Map(actual.map((r) => [`${r.t}.${r.c}`, r]));
+
+    const problems: string[] = [];
+    for (const [tableName, table] of Object.entries(tables)) {
+      for (const column of Object.values(table.columns)) {
+        const key = `${tableName}.${column.name}`;
+        const row = byKey.get(key);
+        if (!row) { problems.push(`${key}: missing`); continue; }
+        const wantType = column.type === "boolean" ? "tinyint(1)" : column.type.toLowerCase();
+        const gotType = String(row.type).toLowerCase().replace(/',\s+'/g, "','");
+        if (gotType !== wantType) problems.push(`${key}: type ${gotType}, schema ${wantType}`);
+        if ((row.nullable === "NO") !== column.notNull) problems.push(`${key}: nullable=${row.nullable}, schema notNull=${column.notNull}`);
+        const wantDefault = expectedDefault(column.default);
+        if (!sameDefault(wantDefault, row.dflt)) problems.push(`${key}: default ${row.dflt}, schema ${wantDefault}`);
+        const extra = String(row.extra ?? "");
+        if (/auto_increment/i.test(extra) !== Boolean(column.autoincrement)) problems.push(`${key}: auto_increment mismatch (${extra})`);
+        if (/on update/i.test(extra) !== Boolean(column.onUpdate)) problems.push(`${key}: on-update mismatch (${extra})`);
+      }
+      const declared = new Set(Object.values(table.columns).map((c) => c.name));
+      for (const r of actual) {
+        if (r.t === tableName && !declared.has(String(r.c))) problems.push(`${tableName}.${r.c}: in the database but not in schema.ts`);
+      }
+    }
+    expect(problems, `migrated database differs from schema.ts:\n  ${problems.join("\n  ")}`).toEqual([]);
+  });
+
+  it("build every key, unique constraint and index exactly as the schema declares", async () => {
+    const { tables } = await snapshotOfSchema();
+    const actual = await rows(sql`
+      SELECT TABLE_NAME AS t, INDEX_NAME AS name, NON_UNIQUE AS nonUnique, COLUMN_NAME AS c, SEQ_IN_INDEX AS seq
+      FROM information_schema.statistics WHERE table_schema = DATABASE()
+      ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`);
+    const built: Record<string, Record<string, { unique: boolean; columns: string[] }>> = {};
+    for (const r of actual) {
+      const table = (built[String(r.t)] ??= {});
+      const index = (table[String(r.name)] ??= { unique: Number(r.nonUnique) === 0, columns: [] });
+      index.columns.push(String(r.c));
+    }
+    const problems: string[] = [];
+    for (const [tableName, table] of Object.entries(tables)) {
+      const want = expectedIndexes(table);
+      const got = built[tableName] ?? {};
+      for (const [name, index] of Object.entries(want)) {
+        const have = got[name];
+        if (!have) problems.push(`${tableName}.${name}: missing`);
+        else if (JSON.stringify(have) !== JSON.stringify(index)) {
+          problems.push(`${tableName}.${name}: built ${JSON.stringify(have)}, schema ${JSON.stringify(index)}`);
+        }
+      }
+      for (const name of Object.keys(got)) {
+        if (!want[name]) problems.push(`${tableName}.${name}: in the database but not in schema.ts`);
+      }
+    }
+    expect(problems, `migrated database keys differ from schema.ts:\n  ${problems.join("\n  ")}`).toEqual([]);
   });
 });
