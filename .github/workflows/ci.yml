@@ -1,8 +1,9 @@
 name: SmartBank AI Platform CI
 
 on:
+  # Every pull request, whatever its base. A base-branch filter meant stacked
+  # PRs on unlisted bases silently ran no checks at all.
   pull_request:
-    branches: [main, "manus/**"]
   push:
     branches: [main, staging]
 
